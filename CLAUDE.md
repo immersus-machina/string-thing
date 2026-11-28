@@ -28,7 +28,11 @@ dotnet build
 dotnet run --project test/StringThing.Npgsql.Tests
 ```
 
-Target framework: `net10.0`.
+Target framework: `net10.0`. SDK pinned in `global.json` (10.0 feature band).
+
+- Package versions live only in `Directory.Packages.props` (central package management). `PackageReference` items carry no `Version`.
+- Warnings are errors. Library projects use `AnalysisLevel` `latest-recommended`; `test/` and `benchmarks/` use the default `latest`. Code style rules with a severity in `.editorconfig` are enforced in build.
+- NuGet vulnerability warnings (`NU1901`–`NU1904`) stay warnings so a new advisory does not break unrelated builds.
 
 ## Code style
 

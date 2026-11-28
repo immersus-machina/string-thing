@@ -16,7 +16,10 @@ public class PostgresSqlTests
     {
         var result = new object?[parameters.Count];
         for (var i = 0; i < parameters.Count; i++)
+        {
             result[i] = parameters[i].Value;
+        }
+
         return result;
     }
 
@@ -975,7 +978,7 @@ public class PostgresSqlTests
 
     // --- InsertRows ---
 
-    private record TestRow(int Id, string Name) : IPostgresRow
+    private sealed record TestRow(int Id, string Name) : IPostgresRow
     {
         public PostgresFragment RowValues => $"({Id}, {Name})";
     }

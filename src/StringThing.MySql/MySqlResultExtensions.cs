@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using MySqlConnector;
 using StringThing.Aot;
 
@@ -33,7 +34,10 @@ public static class MySqlResultExtensions
         using var reader = command.ExecuteReader();
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!reader.Read())
+        {
             throw new InvalidOperationException("Sequence contains no elements.");
+        }
+
         return Materialize<T>(reader, ordinals);
     }
 
@@ -46,7 +50,10 @@ public static class MySqlResultExtensions
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!await reader.ReadAsync(cancellationToken))
+        {
             throw new InvalidOperationException("Sequence contains no elements.");
+        }
+
         return Materialize<T>(reader, ordinals);
     }
 
@@ -58,7 +65,10 @@ public static class MySqlResultExtensions
         using var reader = command.ExecuteReader();
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!reader.Read())
+        {
             return default;
+        }
+
         return Materialize<T>(reader, ordinals);
     }
 
@@ -71,7 +81,10 @@ public static class MySqlResultExtensions
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!await reader.ReadAsync(cancellationToken))
+        {
             return default;
+        }
+
         return Materialize<T>(reader, ordinals);
     }
 
@@ -83,10 +96,16 @@ public static class MySqlResultExtensions
         using var reader = command.ExecuteReader();
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!reader.Read())
+        {
             throw new InvalidOperationException("Sequence contains no elements.");
+        }
+
         var first = Materialize<T>(reader, ordinals);
         if (reader.Read())
+        {
             throw new InvalidOperationException("Sequence contains more than one element.");
+        }
+
         return first;
     }
 
@@ -99,10 +118,16 @@ public static class MySqlResultExtensions
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!await reader.ReadAsync(cancellationToken))
+        {
             throw new InvalidOperationException("Sequence contains no elements.");
+        }
+
         var first = Materialize<T>(reader, ordinals);
         if (await reader.ReadAsync(cancellationToken))
+        {
             throw new InvalidOperationException("Sequence contains more than one element.");
+        }
+
         return first;
     }
 
@@ -114,10 +139,16 @@ public static class MySqlResultExtensions
         using var reader = command.ExecuteReader();
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!reader.Read())
+        {
             return default;
+        }
+
         var first = Materialize<T>(reader, ordinals);
         if (reader.Read())
+        {
             throw new InvalidOperationException("Sequence contains more than one element.");
+        }
+
         return first;
     }
 
@@ -130,10 +161,16 @@ public static class MySqlResultExtensions
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ordinals = ResolveOrdinals<T>(reader, statement);
         if (!await reader.ReadAsync(cancellationToken))
+        {
             return default;
+        }
+
         var first = Materialize<T>(reader, ordinals);
         if (await reader.ReadAsync(cancellationToken))
+        {
             throw new InvalidOperationException("Sequence contains more than one element.");
+        }
+
         return first;
     }
 
@@ -168,7 +205,7 @@ public static class MySqlResultExtensions
     {
         using var command = statement.ToCommand(connection);
         var result = command.ExecuteScalar();
-        return result is DBNull or null ? default : (T)Convert.ChangeType(result, typeof(T));
+        return result is DBNull or null ? default : (T)Convert.ChangeType(result, typeof(T), CultureInfo.InvariantCulture);
     }
 
     public static async Task<object?> ExecuteStringScalarAsync(
@@ -187,7 +224,7 @@ public static class MySqlResultExtensions
     {
         await using var command = statement.ToCommand(connection);
         var result = await command.ExecuteScalarAsync(cancellationToken);
-        return result is DBNull or null ? default : (T)Convert.ChangeType(result, typeof(T));
+        return result is DBNull or null ? default : (T)Convert.ChangeType(result, typeof(T), CultureInfo.InvariantCulture);
     }
 
     private static readonly int[] _scalarOrdinals = [0];
@@ -195,15 +232,22 @@ public static class MySqlResultExtensions
     private static int[] ResolveOrdinals<T>(DbDataReader reader, MySql statement)
     {
         if (!StringThingRowRegistry<T>.IsRegistered)
+        {
             return _scalarOrdinals;
+        }
 
         if (statement.TryGetCachedOrdinals(typeof(T), out var cached))
+        {
             return cached;
+        }
 
         var names = StringThingRowRegistry<T>.ColumnBindingOrder;
         var ordinals = new int[names.Length];
         for (var i = 0; i < names.Length; i++)
+        {
             ordinals[i] = reader.GetOrdinal(names[i]);
+        }
+
         statement.CacheOrdinals(typeof(T), ordinals);
         return ordinals;
     }
@@ -211,7 +255,10 @@ public static class MySqlResultExtensions
     private static T Materialize<T>(DbDataReader reader, int[] ordinals)
     {
         if (StringThingRowRegistry<T>.IsRegistered)
+        {
             return StringThingRowRegistry<T>.Read(reader, ordinals);
+        }
+
         return ScalarValue.Read<T>(reader, ordinals[0]);
     }
 
@@ -220,7 +267,10 @@ public static class MySqlResultExtensions
         var ordinals = ResolveOrdinals<T>(reader, statement);
         var list = new List<T>();
         while (reader.Read())
+        {
             list.Add(Materialize<T>(reader, ordinals));
+        }
+
         return list;
     }
 
@@ -229,7 +279,10 @@ public static class MySqlResultExtensions
         var ordinals = ResolveOrdinals<T>(reader, statement);
         var list = new List<T>();
         while (await reader.ReadAsync(cancellationToken))
+        {
             list.Add(Materialize<T>(reader, ordinals));
+        }
+
         return list;
     }
 }

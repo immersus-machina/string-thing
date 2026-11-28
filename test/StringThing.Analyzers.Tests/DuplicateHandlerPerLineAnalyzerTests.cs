@@ -7,7 +7,7 @@ namespace StringThing.Analyzers.Tests;
 
 public class DuplicateHandlerPerLineAnalyzerTests
 {
-    private CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     private const string StubTypes = """
         using System.Runtime.CompilerServices;

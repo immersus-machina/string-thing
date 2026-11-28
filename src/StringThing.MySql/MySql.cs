@@ -34,7 +34,9 @@ public sealed class MySql : MySqlStatement<NamedParameterNamer>
         [CallerArgumentExpression(nameof(values))] string? expression = null)
     {
         if (values.Length == 0)
+        {
             throw new ArgumentException("At least one value is required.", nameof(values));
+        }
 
         var elements = new List<SqlElement<MySqlParameter>>(values.Length * 2 + 1)
         {
@@ -42,7 +44,11 @@ public sealed class MySql : MySqlStatement<NamedParameterNamer>
         };
         for (var i = 0; i < values.Length; i++)
         {
-            if (i > 0) elements.Add(SqlElement<MySqlParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<MySqlParameter>.Literal(", "));
+            }
+
             elements.Add(SqlElement<MySqlParameter>.Param(values[i].ToMySqlParameter(), $"{expression}[{i}]"));
         }
         elements.Add(SqlElement<MySqlParameter>.Literal(")"));
@@ -58,13 +64,19 @@ public sealed class MySql : MySqlStatement<NamedParameterNamer>
     public static SqlFragment<MySqlParameter> InsertRows<T>(IReadOnlyList<T> rows) where T : IMySqlRow
     {
         if (rows.Count == 0)
+        {
             throw new ArgumentException("At least one row is required.", nameof(rows));
+        }
 
         var elementsPerRow = rows[0].RowValues.Elements.Count;
         var elements = new List<SqlElement<MySqlParameter>>(rows.Count * elementsPerRow + rows.Count - 1);
         for (var i = 0; i < rows.Count; i++)
         {
-            if (i > 0) elements.Add(SqlElement<MySqlParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<MySqlParameter>.Literal(", "));
+            }
+
             elements.AddRange(rows[i].RowValues.Elements);
         }
         return SqlFragment<MySqlParameter>.CreateRecording(elements);

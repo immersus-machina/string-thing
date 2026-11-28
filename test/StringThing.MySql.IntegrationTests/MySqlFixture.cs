@@ -3,7 +3,7 @@ using Xunit;
 
 namespace StringThing.MySql.IntegrationTests;
 
-public class MySqlFixture : IAsyncLifetime
+public sealed class MySqlFixture : IAsyncLifetime
 {
     private readonly MySqlContainer _container = new MySqlBuilder("mysql:8.0")
         .Build();

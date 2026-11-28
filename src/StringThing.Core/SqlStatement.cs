@@ -30,9 +30,14 @@ public abstract class SqlStatement<TNamer, TParameter>
         {
             _parameters = Array.Empty<TParameter>();
             if (_cache.TryGetValue(_cacheKey, out var template))
+            {
                 _builder = template.CreateBuilder(null!);
+            }
             else
+            {
                 _builder = new ZeroParamFreshBuilder(_cacheKey);
+            }
+
             return;
         }
 
@@ -126,11 +131,16 @@ public abstract class SqlStatement<TNamer, TParameter>
     private static int FindDuplicate(List<string?> names, string? expression)
     {
         if (expression is null || expression.Contains('('))
+        {
             return -1;
+        }
+
         for (var i = 0; i < names.Count; i++)
         {
             if (string.Equals(names[i], expression, StringComparison.Ordinal))
+            {
                 return i;
+            }
         }
         return -1;
     }
@@ -276,8 +286,11 @@ public abstract class SqlStatement<TNamer, TParameter>
                         sql.Append(placeholder);
                         segmentBuilder?.Append(placeholder);
                         if (slotAdded[staticCursor])
-                            placeholders[paramIndex] = placeholder;
-                        staticCursor++;
+                            {
+                                placeholders[paramIndex] = placeholder;
+                            }
+
+                            staticCursor++;
                         break;
                     }
 
@@ -346,7 +359,9 @@ public abstract class SqlStatement<TNamer, TParameter>
         public void AppendParameter(TParameter parameter, string? expression)
         {
             if (slotAdded[_cursor++])
+            {
                 parameters.Add(parameter);
+            }
         }
 
         public void AppendFragment(SqlFragment<TParameter> fragment, string? expression) { }
@@ -402,7 +417,9 @@ public abstract class SqlStatement<TNamer, TParameter>
         public void AppendParameter(TParameter parameter, string? expression)
         {
             if (_staticSlotAdded[_staticCursor++])
+            {
                 _parameters.Add(parameter);
+            }
         }
 
         public void AppendFragment(SqlFragment<TParameter> fragment, string? expression)

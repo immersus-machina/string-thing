@@ -209,7 +209,7 @@ public class PostgresValueTests
         Assert.Equal(DateTimeKind.Unspecified, ((DateTime)unspecifiedParam.Value!).Kind);
     }
 
-    private record TestJsonType(string Name, int Age) : IPostgresJson
+    private sealed record TestJsonType(string Name, int Age) : IPostgresJson
     {
         public string ToJson() => $$"""
             {"name":"{{Name}}","age":{{Age}}}

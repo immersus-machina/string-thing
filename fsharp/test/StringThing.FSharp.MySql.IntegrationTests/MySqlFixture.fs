@@ -8,7 +8,7 @@ open Xunit
 /// tears it down at the end. Use via constructor injection on test classes that
 /// implement `IClassFixture<MySqlFixture>`.
 type MySqlFixture() =
-    let container = MySqlBuilder().WithImage("mysql:8.0").Build()
+    let container = MySqlBuilder("mysql:8.0").Build()
     let mutable connectionString = ""
 
     member _.ConnectionString = connectionString

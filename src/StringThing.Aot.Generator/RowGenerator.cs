@@ -33,12 +33,16 @@ public sealed class RowGenerator : IIncrementalGenerator
     private static bool MentionsRowInterface(TypeDeclarationSyntax type)
     {
         if (type.BaseList is null)
+        {
             return false;
+        }
 
         foreach (var baseType in type.BaseList.Types)
         {
             if (RightmostName(baseType.Type) == "IStringThingRow")
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -57,17 +61,25 @@ public sealed class RowGenerator : IIncrementalGenerator
         CancellationToken cancellationToken)
     {
         if (context.SemanticModel.GetDeclaredSymbol(context.Node, cancellationToken) is not INamedTypeSymbol symbol)
+        {
             return null;
+        }
 
         if (symbol.ContainingType is not null)
+        {
             return null;
+        }
 
         if (symbol.GetAttributes().Any(attribute =>
             attribute.AttributeClass?.ToDisplayString() == MarkerAttributeMetadataName))
+        {
             return null;
+        }
 
         if (!ImplementsRowInterface(symbol))
+        {
             return null;
+        }
 
         var namespaceName = symbol.ContainingNamespace.IsGlobalNamespace
             ? string.Empty
@@ -91,7 +103,9 @@ public sealed class RowGenerator : IIncrementalGenerator
     private static void EmitRegistrar(SourceProductionContext context, RegistrarModel? model)
     {
         if (model is null)
+        {
             return;
+        }
 
         context.AddSource($"{model.HintName}.Registrar.g.cs", RowSourceWriter.WriteRegistrarOnly(model));
     }
@@ -99,10 +113,14 @@ public sealed class RowGenerator : IIncrementalGenerator
     private static void EmitForType(SourceProductionContext context, RowModelResult result)
     {
         foreach (var diagnostic in result.Diagnostics)
+        {
             context.ReportDiagnostic(diagnostic);
+        }
 
         if (result.Model is null)
+        {
             return;
+        }
 
         var source = RowSourceWriter.Write(result.Model);
         context.AddSource($"{result.Model.HintName}.g.cs", source);

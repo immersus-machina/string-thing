@@ -8,7 +8,7 @@ open Xunit
 /// and tears it down at the end. Image is pinned to `postgres:17` to match the
 /// C# integration test suite.
 type PostgresFixture() =
-    let container = PostgreSqlBuilder().WithImage("postgres:17").Build()
+    let container = PostgreSqlBuilder("postgres:17").Build()
     let mutable connectionString = ""
 
     member _.ConnectionString = connectionString

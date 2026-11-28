@@ -72,11 +72,17 @@ public class InListBenchmarks
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = _prebuiltSql10;
         for (var i = 0; i < 10; i++)
+        {
             cmd.Parameters.AddWithValue($"@p{i}", _tenItems[i]);
+        }
+
         using var reader = cmd.ExecuteReader();
         var results = new List<BenchmarkInListUser>();
         while (reader.Read())
+        {
             results.Add(new BenchmarkInListUser(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
         return results;
     }
 
@@ -103,11 +109,17 @@ public class InListBenchmarks
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = _prebuiltSql100;
         for (var i = 0; i < 100; i++)
+        {
             cmd.Parameters.AddWithValue($"@p{i}", _hundredItems[i]);
+        }
+
         using var reader = cmd.ExecuteReader();
         var results = new List<BenchmarkInListUser>();
         while (reader.Read())
+        {
             results.Add(new BenchmarkInListUser(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
         return results;
     }
 

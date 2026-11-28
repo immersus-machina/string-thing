@@ -12,7 +12,7 @@ public interface IStringThingRow<TSelf>
 {
     /// <summary>
     /// Column names in the binding order that <see cref="Read"/> expects.
-    /// The <paramref name="ordinals"/> span passed to <see cref="Read"/> is parallel to this list:
+    /// The <c>ordinals</c> span passed to <see cref="Read"/> is parallel to this list:
     /// <c>ordinals[i]</c> is the resolved reader ordinal for <c>ColumnBindingOrder[i]</c>.
     /// </summary>
     static abstract ReadOnlySpan<string> ColumnBindingOrder { get; }

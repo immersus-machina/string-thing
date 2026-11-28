@@ -1,6 +1,5 @@
 using BenchmarkDotNet.Attributes;
 using Microsoft.Data.Sqlite;
-using StringThing.Aot;
 using StringThing.Sqlite;
 
 namespace StringThing.Benchmarks;

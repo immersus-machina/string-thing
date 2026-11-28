@@ -1,7 +1,7 @@
 namespace StringThing.Npgsql;
 
 /// <summary>
-/// Defines how a type maps to a SQL row for use with <see cref="PgSql.InsertRows{T}"/>.
+/// Defines how a type maps to a SQL row for use with <see cref="PostgresSql.InsertRows{T}"/>.
 /// </summary>
 public interface IPostgresRow
 {

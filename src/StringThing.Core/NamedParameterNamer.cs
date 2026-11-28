@@ -23,7 +23,9 @@ public sealed class NamedParameterNamer : IParameterNamer
                 .Replace("]", "");
 
             if (_validParameterName.IsMatch(name) && !_indexedPlaceholderPattern.IsMatch(name))
+            {
                 return $"@{name}";
+            }
         }
 
         return $"@p{parameterIndex}";

@@ -39,7 +39,7 @@ public sealed class MySqlHandRolledUserStatus : IStringThingRow<MySqlHandRolledU
     };
 }
 
-public class MySqlIntegrationTests(MySqlFixture mySql) : IClassFixture<MySqlFixture>, IAsyncLifetime
+public sealed class MySqlIntegrationTests(MySqlFixture mySql) : IClassFixture<MySqlFixture>, IAsyncLifetime
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -123,7 +123,10 @@ public class MySqlIntegrationTests(MySqlFixture mySql) : IClassFixture<MySqlFixt
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["bob"], names);
     }
 
@@ -204,13 +207,16 @@ public class MySqlIntegrationTests(MySqlFixture mySql) : IClassFixture<MySqlFixt
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "bob"], names);
     }
 
     // --- Multi-row insert with IMySqlRow ---
 
-    private record InsertUser(int Id, string Name, string? Email) : IMySqlRow
+    private sealed record InsertUser(int Id, string Name, string? Email) : IMySqlRow
     {
         public MySqlFragment RowValues => $"({Id}, {Name}, {Email})";
     }
@@ -242,7 +248,10 @@ public class MySqlIntegrationTests(MySqlFixture mySql) : IClassFixture<MySqlFixt
         await using var reader = await verifyCmd.ExecuteReaderAsync(CancellationToken);
         var results = new List<(string Name, string? Email)>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             results.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+        }
+
         Assert.Equal(3, results.Count);
         Assert.Equal("eve", results[0].Name);
         Assert.Equal("frank", results[1].Name);

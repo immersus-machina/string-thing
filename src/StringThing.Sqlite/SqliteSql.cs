@@ -23,7 +23,9 @@ public sealed class SqliteSql : SqliteStatement<NamedParameterNamer>
         [CallerArgumentExpression(nameof(values))] string? expression = null)
     {
         if (values.Length == 0)
+        {
             throw new ArgumentException("At least one value is required.", nameof(values));
+        }
 
         var elements = new List<SqlElement<SqliteParameter>>(values.Length * 2 + 1)
         {
@@ -31,7 +33,11 @@ public sealed class SqliteSql : SqliteStatement<NamedParameterNamer>
         };
         for (var i = 0; i < values.Length; i++)
         {
-            if (i > 0) elements.Add(SqlElement<SqliteParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<SqliteParameter>.Literal(", "));
+            }
+
             elements.Add(SqlElement<SqliteParameter>.Param(values[i].ToSqliteParameter(), $"{expression}[{i}]"));
         }
         elements.Add(SqlElement<SqliteParameter>.Literal(")"));
@@ -47,13 +53,19 @@ public sealed class SqliteSql : SqliteStatement<NamedParameterNamer>
     public static SqlFragment<SqliteParameter> InsertRows<T>(IReadOnlyList<T> rows) where T : ISqliteRow
     {
         if (rows.Count == 0)
+        {
             throw new ArgumentException("At least one row is required.", nameof(rows));
+        }
 
         var elementsPerRow = rows[0].RowValues.Elements.Count;
         var elements = new List<SqlElement<SqliteParameter>>(rows.Count * elementsPerRow + rows.Count - 1);
         for (var i = 0; i < rows.Count; i++)
         {
-            if (i > 0) elements.Add(SqlElement<SqliteParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<SqliteParameter>.Literal(", "));
+            }
+
             elements.AddRange(rows[i].RowValues.Elements);
         }
         return SqlFragment<SqliteParameter>.CreateRecording(elements);

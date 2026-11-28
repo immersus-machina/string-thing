@@ -41,7 +41,9 @@ public sealed class SqlServerSql : SqlServerStatement<NamedParameterNamer>
         [CallerArgumentExpression(nameof(values))] string? expression = null)
     {
         if (values.Length == 0)
+        {
             throw new ArgumentException("At least one value is required.", nameof(values));
+        }
 
         var elements = new List<SqlElement<SqlParameter>>(values.Length * 2 + 1)
         {
@@ -49,7 +51,11 @@ public sealed class SqlServerSql : SqlServerStatement<NamedParameterNamer>
         };
         for (var i = 0; i < values.Length; i++)
         {
-            if (i > 0) elements.Add(SqlElement<SqlParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<SqlParameter>.Literal(", "));
+            }
+
             elements.Add(SqlElement<SqlParameter>.Param(values[i].ToSqlParameter(), $"{expression}[{i}]"));
         }
         elements.Add(SqlElement<SqlParameter>.Literal(")"));
@@ -65,13 +71,19 @@ public sealed class SqlServerSql : SqlServerStatement<NamedParameterNamer>
     public static SqlFragment<SqlParameter> InsertRows<T>(IReadOnlyList<T> rows) where T : ISqlServerRow
     {
         if (rows.Count == 0)
+        {
             throw new ArgumentException("At least one row is required.", nameof(rows));
+        }
 
         var elementsPerRow = rows[0].RowValues.Elements.Count;
         var elements = new List<SqlElement<SqlParameter>>(rows.Count * elementsPerRow + rows.Count - 1);
         for (var i = 0; i < rows.Count; i++)
         {
-            if (i > 0) elements.Add(SqlElement<SqlParameter>.Literal(", "));
+            if (i > 0)
+            {
+                elements.Add(SqlElement<SqlParameter>.Literal(", "));
+            }
+
             elements.AddRange(rows[i].RowValues.Elements);
         }
         return SqlFragment<SqlParameter>.CreateRecording(elements);

@@ -67,7 +67,10 @@ public class SqlFragment<TParameter> where TParameter : class
     internal static string? CombineNames(string? prefix, string? innerName)
     {
         if (prefix is null || innerName is null)
+        {
             return null;
+        }
+
         return $"{prefix}.{innerName}";
     }
 

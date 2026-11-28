@@ -10,7 +10,10 @@ public class SqliteTests
     {
         var result = new object?[parameters.Count];
         for (var i = 0; i < parameters.Count; i++)
+        {
             result[i] = parameters[i].Value;
+        }
+
         return result;
     }
 
@@ -129,7 +132,7 @@ public class SqliteTests
 
     // --- InsertRows ---
 
-    private record TestRow(int Id, string Name) : ISqliteRow
+    private sealed record TestRow(int Id, string Name) : ISqliteRow
     {
         public SqliteFragment RowValues => $"({Id}, {Name})";
     }

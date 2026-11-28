@@ -55,7 +55,9 @@ public sealed class UnmappableQueryTypeAnalyzer : DiagnosticAnalyzer
     {
         var rowInterface = context.Compilation.GetTypeByMetadataName("StringThing.Aot.IStringThingRow`1");
         if (rowInterface is null)
+        {
             return;
+        }
 
         context.RegisterSyntaxNodeAction(
             syntaxNodeContext => AnalyzeInvocation(syntaxNodeContext, rowInterface),
@@ -70,18 +72,26 @@ public sealed class UnmappableQueryTypeAnalyzer : DiagnosticAnalyzer
 
         if (context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol
             is not IMethodSymbol method)
+        {
             return;
+        }
 
         if (!IsResultMappingMethod(method))
+        {
             return;
+        }
 
         var rowType = method.TypeArguments[0];
 
         if (rowType.TypeKind == TypeKind.TypeParameter || rowType.TypeKind == TypeKind.Error)
+        {
             return;
+        }
 
         if (IsMappable(rowType, rowInterface))
+        {
             return;
+        }
 
         var location = TypeArgumentLocation(invocation) ?? invocation.GetLocation();
         context.ReportDiagnostic(Diagnostic.Create(Rule, location, rowType.ToDisplayString()));
@@ -90,10 +100,14 @@ public sealed class UnmappableQueryTypeAnalyzer : DiagnosticAnalyzer
     private static bool IsResultMappingMethod(IMethodSymbol method)
     {
         if (!method.IsExtensionMethod || method.TypeArguments.Length != 1)
+        {
             return false;
+        }
 
         if (!method.Name.StartsWith("QueryString", System.StringComparison.Ordinal))
+        {
             return false;
+        }
 
         return method.ContainingType?.ContainingNamespace?.ToDisplayString()
             .StartsWith("StringThing", System.StringComparison.Ordinal) == true;
@@ -107,13 +121,19 @@ public sealed class UnmappableQueryTypeAnalyzer : DiagnosticAnalyzer
     private static bool IsSupportedScalar(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+        {
             return IsSupportedScalar(named.TypeArguments[0]);
+        }
 
         if (type is IArrayTypeSymbol array)
+        {
             return array.ElementType.SpecialType == SpecialType.System_Byte;
+        }
 
         if (ScalarSpecialTypes.Contains(type.SpecialType))
+        {
             return true;
+        }
 
         return ScalarMetadataNames.Contains(type.ToDisplayString());
     }

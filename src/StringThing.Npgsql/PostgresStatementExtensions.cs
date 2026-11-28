@@ -12,7 +12,9 @@ public static class PostgresStatementExtensions
 
         var parameters = statement.Parameters;
         for (var i = 0; i < parameters.Count; i++)
+        {
             command.Parameters.Add(parameters[i]);
+        }
 
         return command;
     }
@@ -25,7 +27,9 @@ public static class PostgresStatementExtensions
 
         var parameters = statement.Parameters;
         for (var i = 0; i < parameters.Count; i++)
+        {
             command.Parameters.Add(parameters[i]);
+        }
 
         return command;
     }

@@ -73,7 +73,9 @@ internal static class RowModelFactory
         foreach (var modifier in syntax.Modifiers)
         {
             if (modifier.ValueText == "partial")
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -81,7 +83,10 @@ internal static class RowModelFactory
     private static string ResolveTypeKindKeyword(TypeDeclarationSyntax syntax, INamedTypeSymbol symbol)
     {
         if (symbol.IsRecord)
+        {
             return symbol.TypeKind == TypeKind.Struct ? "record struct" : "record";
+        }
+
         return symbol.TypeKind == TypeKind.Struct ? "struct" : "class";
     }
 
@@ -147,7 +152,9 @@ internal static class RowModelFactory
             .ToList();
 
         if (publicCtors.Count == 1)
+        {
             return publicCtors[0];
+        }
 
         return null;
     }
@@ -155,7 +162,10 @@ internal static class RowModelFactory
     private static bool IsCopyConstructor(INamedTypeSymbol typeSymbol, IMethodSymbol ctor)
     {
         if (!typeSymbol.IsRecord || ctor.Parameters.Length != 1)
+        {
             return false;
+        }
+
         return SymbolEqualityComparer.Default.Equals(ctor.Parameters[0].Type, typeSymbol);
     }
 
@@ -173,13 +183,18 @@ internal static class RowModelFactory
     {
         var fromParameter = ReadColumnAttributeName(parameter.GetAttributes());
         if (fromParameter is not null)
+        {
             return fromParameter;
+        }
 
         if (matchingProperty is not null)
         {
             var fromProperty = ReadColumnAttributeName(matchingProperty.GetAttributes());
             if (fromProperty is not null)
+            {
                 return fromProperty;
+            }
+
             return matchingProperty.Name;
         }
 
@@ -196,14 +211,25 @@ internal static class RowModelFactory
         foreach (var attribute in attributes)
         {
             if (attribute.AttributeClass is null)
+            {
                 continue;
+            }
+
             if (attribute.AttributeClass.ToDisplayString() != ColumnAttributeMetadataName)
+            {
                 continue;
+            }
+
             if (attribute.ConstructorArguments.Length == 0)
+            {
                 continue;
+            }
+
             var nameArgument = attribute.ConstructorArguments[0];
             if (nameArgument.Value is string name && name.Length > 0)
+            {
                 return name;
+            }
         }
         return null;
     }
@@ -230,7 +256,10 @@ internal static class RowModelFactory
             return true;
         }
         if (type.IsValueType)
+        {
             return false;
+        }
+
         return annotation == NullableAnnotation.Annotated;
     }
 }

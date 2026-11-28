@@ -7,7 +7,7 @@ namespace StringThing.Analyzers.Tests;
 
 public class UnmappableQueryTypeAnalyzerTests
 {
-    private CancellationToken CancellationToken => TestContext.Current.CancellationToken;
+    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     private const string StubTypes = """
         namespace StringThing.Aot

@@ -12,7 +12,10 @@ public class SqlServerSqlTests
     {
         var result = new object?[parameters.Count];
         for (var i = 0; i < parameters.Count; i++)
+        {
             result[i] = parameters[i].Value;
+        }
+
         return result;
     }
 

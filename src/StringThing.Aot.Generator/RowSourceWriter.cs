@@ -36,7 +36,11 @@ internal static class RowSourceWriter
             .Append("private static readonly string[] __stringThingColumnBindingOrder = new string[] { ");
         for (var i = 0; i < model.Columns.Count; i++)
         {
-            if (i > 0) builder.Append(", ");
+            if (i > 0)
+            {
+                builder.Append(", ");
+            }
+
             builder.Append('"').Append(EscapeStringLiteral(model.Columns[i].ColumnName)).Append('"');
         }
         builder.AppendLine(" };");
@@ -62,7 +66,9 @@ internal static class RowSourceWriter
         WriteRegistrar(builder, model.TypeName, indent, fullyQualifiedSelf);
 
         if (hasNamespace)
+        {
             builder.AppendLine("}");
+        }
 
         return builder.ToString();
     }
@@ -87,7 +93,9 @@ internal static class RowSourceWriter
         WriteRegistrar(builder, model.TypeName, indent, fullyQualifiedSelf);
 
         if (hasNamespace)
+        {
             builder.AppendLine("}");
+        }
 
         return builder.ToString();
     }

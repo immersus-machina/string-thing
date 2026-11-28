@@ -37,6 +37,15 @@ dotnet_separate_import_directive_groups = false
 # Dispose analysis
 dotnet_diagnostic.CA2000.severity = error
 
+# Enforced in build (EnforceCodeStyleInBuild)
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_diagnostic.IDE0011.severity = warning
+dotnet_diagnostic.IDE0161.severity = warning
+
+# Deliberate API shape: static abstract row members and provider value names such as Int32
+dotnet_diagnostic.CA1000.severity = none
+dotnet_diagnostic.CA1720.severity = none
+
 # Naming conventions
 dotnet_naming_rule.constants_should_be_pascal_case.severity = suggestion
 dotnet_naming_rule.constants_should_be_pascal_case.symbols = constant_fields
@@ -56,3 +65,7 @@ dotnet_naming_symbols.private_fields.applicable_accessibilities = private
 
 dotnet_naming_style.camel_case_underscore.required_prefix = _
 dotnet_naming_style.camel_case_underscore.capitalization = camel_case
+
+[{test,benchmarks}/**.cs]
+# Test names follow SubjectMethod_WhenCondition_ExpectedOutcome
+dotnet_diagnostic.CA1707.severity = none

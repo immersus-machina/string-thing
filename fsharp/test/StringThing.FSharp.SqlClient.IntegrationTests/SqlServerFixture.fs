@@ -8,8 +8,7 @@ open Xunit
 /// and tears it down at the end.
 type SqlServerFixture() =
     let container =
-        MsSqlBuilder()
-            .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
+        MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
             .Build()
     let mutable connectionString = ""
 

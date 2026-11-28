@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
     <Description>Core types for StringThing interpolated SQL parameterization. Not intended for direct use — install a provider package instead.</Description>
   </PropertyGroup>
 

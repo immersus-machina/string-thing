@@ -130,7 +130,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "carol"], names);
     }
 
@@ -149,7 +152,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "carol"], names);
     }
 
@@ -169,7 +175,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["bob"], names);
     }
 
@@ -206,7 +215,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["carol"], names);
     }
 
@@ -229,7 +241,7 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
 
     // --- Multi insert with IPostgresRow ---
 
-    private record InsertUser(int Id, string Name, string? Email) : IPostgresRow
+    private sealed record InsertUser(int Id, string Name, string? Email) : IPostgresRow
     {
         public PostgresFragment RowValues => $"({Id}, {Name}, {Email})";
     }
@@ -256,7 +268,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         var results = new List<(string Name, string? Email)>();
         await using var reader = await verify.ExecuteReaderAsync(CancellationToken);
         while (await reader.ReadAsync(CancellationToken))
+        {
             results.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+        }
+
         Assert.Equal(
             [("alice", "alice@example.com"), ("bob", null), ("carol", "carol@example.com")],
             results);
@@ -304,7 +319,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         var results = new List<string>();
         await using var reader = await verify.ExecuteReaderAsync(CancellationToken);
         while (await reader.ReadAsync(CancellationToken))
+        {
             results.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "bob", "carol"], results);
     }
 
@@ -354,7 +372,10 @@ public class PostgresSqlIntegrationTests(PostgresFixture postgres) : IClassFixtu
         var results = new List<string?>();
         await using var reader = await verify.ExecuteReaderAsync(CancellationToken);
         while (await reader.ReadAsync(CancellationToken))
+        {
             results.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+        }
+
         Assert.Equal(["dave@example.com", null, "frank@example.com"], results);
     }
 

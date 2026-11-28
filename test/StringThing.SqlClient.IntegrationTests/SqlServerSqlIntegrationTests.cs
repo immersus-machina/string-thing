@@ -41,7 +41,7 @@ public sealed class SqlServerHandRolledUserStatus : IStringThingRow<SqlServerHan
     };
 }
 
-public class SqlServerSqlIntegrationTests(SqlServerFixture sqlServer) : IClassFixture<SqlServerFixture>, IAsyncLifetime
+public sealed class SqlServerSqlIntegrationTests(SqlServerFixture sqlServer) : IClassFixture<SqlServerFixture>, IAsyncLifetime
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -129,7 +129,10 @@ public class SqlServerSqlIntegrationTests(SqlServerFixture sqlServer) : IClassFi
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["bob"], names);
     }
 
@@ -213,7 +216,10 @@ public class SqlServerSqlIntegrationTests(SqlServerFixture sqlServer) : IClassFi
         // Assert
         var names = new List<string>();
         while (await reader.ReadAsync(CancellationToken))
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "bob"], names);
     }
 

@@ -4,13 +4,16 @@ using Xunit;
 
 namespace StringThing.MySql.Tests;
 
-public class MySqlTests
+public sealed class MySqlTests
 {
     private static object?[] Values(IReadOnlyList<MySqlParameter> parameters)
     {
         var result = new object?[parameters.Count];
         for (var i = 0; i < parameters.Count; i++)
+        {
             result[i] = parameters[i].Value;
+        }
+
         return result;
     }
 
@@ -143,7 +146,7 @@ public class MySqlTests
 
     // --- InsertRows ---
 
-    private record TestRow(int Id, string Name) : IMySqlRow
+    private sealed record TestRow(int Id, string Name) : IMySqlRow
     {
         public MySqlFragment RowValues => $"({Id}, {Name})";
     }

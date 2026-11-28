@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 using StringThing.Aot;
 using StringThing.UnsafeSql;
@@ -117,7 +118,10 @@ public class SqliteIntegrationTests
         // Assert
         var names = new List<string>();
         while (reader.Read())
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["bob"], names);
     }
 
@@ -193,13 +197,16 @@ public class SqliteIntegrationTests
         // Assert
         var names = new List<string>();
         while (reader.Read())
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["alice", "bob"], names);
     }
 
     // --- Multi-row insert ---
 
-    private record InsertUser(int Id, string Name, string? Email) : ISqliteRow
+    private sealed record InsertUser(int Id, string Name, string? Email) : ISqliteRow
     {
         public SqliteFragment RowValues => $"({Id}, {Name}, {Email})";
     }
@@ -228,7 +235,10 @@ public class SqliteIntegrationTests
         using var reader = verify.ExecuteReader();
         var names = new List<string>();
         while (reader.Read())
+        {
             names.Add(reader.GetString(0));
+        }
+
         Assert.Equal(["eve", "frank", "grace"], names);
     }
 
@@ -412,6 +422,51 @@ public class SqliteIntegrationTests
         // Act + Assert
         Assert.ThrowsAny<Exception>(() =>
             connection.QueryStringSingle<int>($"SELECT CAST(NULL AS INTEGER)"));
+    }
+
+    [Fact]
+    public void ExecuteStringScalar_WhenCurrentCultureUsesCommaDecimalSeparator_ConvertsTextUsingInvariantCulture()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        var originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("da-DK");
+
+        try
+        {
+            // Act
+            var amount = connection.ExecuteStringScalar<decimal>($"SELECT '1234.56'");
+
+            // Assert
+            Assert.Equal(1234.56m, amount);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Fact]
+    public async Task ExecuteStringScalarAsync_WhenCurrentCultureUsesCommaDecimalSeparator_ConvertsTextUsingInvariantCulture()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        var originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("da-DK");
+
+        try
+        {
+            // Act
+            var amount = await connection.ExecuteStringScalarAsync<decimal>(
+                $"SELECT '1234.56'", TestContext.Current.CancellationToken);
+
+            // Assert
+            Assert.Equal(1234.56m, amount);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     // --- Hand-rolled IStringThingRow<T> (Model C — escape hatch when the generator can't be used) ---

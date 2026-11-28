@@ -3,7 +3,7 @@ using Xunit;
 
 namespace StringThing.SqlClient.IntegrationTests;
 
-public class SqlServerFixture : IAsyncLifetime
+public sealed class SqlServerFixture : IAsyncLifetime
 {
     private readonly MsSqlContainer _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest")
         .Build();

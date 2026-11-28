@@ -579,7 +579,10 @@ public readonly record struct PostgresValue
         _valueSlot = default;
         var jsonStrings = new string[values.Length];
         for (var i = 0; i < values.Length; i++)
+        {
             jsonStrings[i] = values[i].ToJson();
+        }
+
         _referenceSlot = jsonStrings;
     }
 

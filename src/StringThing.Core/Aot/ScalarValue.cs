@@ -16,7 +16,10 @@ public static class ScalarValue
     public static T Read<T>(DbDataReader reader, int ordinal)
     {
         if (ScalarNullability<T>.IsNullable && reader.IsDBNull(ordinal))
+        {
             return default!;
+        }
+
         return reader.GetFieldValue<T>(ordinal);
     }
 
