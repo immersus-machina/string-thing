@@ -4,7 +4,7 @@ namespace StringThing.Core;
 
 public sealed class NamedParameterNamer : IParameterNamer
 {
-    private static readonly Regex _indexedPlaceholderPattern = new(@"^p\d+$", RegexOptions.Compiled);
+    private static readonly Regex _indexedPlaceholderPattern = new(@"^p\d+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex _validParameterName = new(@"^[a-zA-Z][a-zA-Z0-9_]*$", RegexOptions.Compiled);
 
     public static string WritePlaceholder(

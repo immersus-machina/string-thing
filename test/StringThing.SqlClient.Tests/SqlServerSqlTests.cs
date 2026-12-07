@@ -289,4 +289,123 @@ public class SqlServerSqlTests
         // Act & Assert
         Assert.Throws<ArgumentException>(() => SqlServerSql.InList([]));
     }
+
+    // --- Placeholder names that differ only by case ---
+
+    private static string[] CommandParameterNames(SqlServerSql statement)
+    {
+        using var connection = new SqlConnection();
+        using var command = statement.ToCommand(connection);
+        return command.Parameters.Cast<SqlParameter>().Select(parameter => parameter.ParameterName).ToArray();
+    }
+
+    [Fact]
+    public void WhenVariablesDifferOnlyByCase_GivesLaterOneIndexedPlaceholder()
+    {
+        // Arrange
+        var name = "alice";
+        var Name = "bob";
+
+        // Act
+        SqlServerSql stmt = $"SELECT * FROM users WHERE name = {name} OR alias = {Name}";
+
+        // Assert
+        object[] expectedParameters = ["alice", "bob"];
+        string[] expectedParameterNames = ["@name", "@p1"];
+        Assert.Equal("SELECT * FROM users WHERE name = @name OR alias = @p1", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+        Assert.Equal(expectedParameterNames, CommandParameterNames(stmt));
+    }
+
+    [Fact]
+    public void WhenMembersDifferOnlyByCase_GivesLaterOneIndexedPlaceholder()
+    {
+        // Arrange
+        var user = new { name = "alice", Name = "bob" };
+
+        // Act
+        SqlServerSql stmt = $"SELECT * FROM users WHERE name = {user.name} OR alias = {user.Name}";
+
+        // Assert
+        string[] expectedParameterNames = ["@user_name", "@p1"];
+        Assert.Equal("SELECT * FROM users WHERE name = @user_name OR alias = @p1", stmt.Sql);
+        Assert.Equal(expectedParameterNames, CommandParameterNames(stmt));
+    }
+
+    [Fact]
+    public void WhenFragmentVariablesDifferOnlyByCase_GivesLaterOneIndexedPlaceholder()
+    {
+        // Arrange
+        var name = "alice";
+        var Name = "bob";
+        SqlServerFragment filter = $"name = {name} OR alias = {Name}";
+
+        // Act
+        SqlServerSql stmt = $"SELECT * FROM users WHERE {filter}";
+
+        // Assert
+        object[] expectedParameters = ["alice", "bob"];
+        string[] expectedParameterNames = ["@filter_name", "@p1"];
+        Assert.Equal("SELECT * FROM users WHERE name = @filter_name OR alias = @p1", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+        Assert.Equal(expectedParameterNames, CommandParameterNames(stmt));
+    }
+
+    [Fact]
+    public void WhenCaseVariantRepeats_ReusesItsIndexedPlaceholder()
+    {
+        // Arrange
+        var name = "alice";
+        var Name = "bob";
+
+        // Act
+        SqlServerSql stmt = $"SELECT {name}, {Name}, {Name}";
+
+        // Assert
+        object[] expectedParameters = ["alice", "bob"];
+        Assert.Equal("SELECT @name, @p1, @p1", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    private static int Compute() => 7;
+
+    [Fact]
+    public void WhenVariableNameMatchesIndexedPlaceholderIgnoringCase_UsesIndexedPlaceholder()
+    {
+        // Arrange
+        var P1 = 1;
+
+        // Act
+        SqlServerSql stmt = $"SELECT {P1}, {Compute()}";
+
+        // Assert
+        string[] expectedParameterNames = ["@p0", "@p1"];
+        Assert.Equal("SELECT @p0, @p1", stmt.Sql);
+        Assert.Equal(expectedParameterNames, CommandParameterNames(stmt));
+    }
+
+    private static SqlServerSql SelectWhere(string name, SqlServerFragment filter) =>
+        $"SELECT * FROM users WHERE name = {name} AND {filter}";
+
+    [Fact]
+    public void WhenCallSiteReplaysWithCaseVariantsInFragment_KeepsCommandNamesMatchingSql()
+    {
+        // Arrange
+        var alias = "first";
+        SqlServerFragment firstFilter = $"alias = {alias}";
+        CommandParameterNames(SelectWhere("alice", firstFilter));
+        var name = "bob";
+        var Name = "robert";
+        SqlServerFragment secondFilter = $"(alias = {name} OR nick = {Name})";
+
+        // Act
+        var statement = SelectWhere("bob", secondFilter);
+
+        // Assert
+        object[] expectedParameters = ["bob", "bob", "robert"];
+        string[] expectedParameterNames = ["@name", "@filter_name", "@p2"];
+        Assert.Equal("SELECT * FROM users WHERE name = @name AND (alias = @filter_name OR nick = @p2)", statement.Sql);
+        Assert.Equal(expectedParameters, Values(statement.Parameters));
+        Assert.Equal(expectedParameterNames, CommandParameterNames(statement));
+    }
 }

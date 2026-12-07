@@ -168,21 +168,85 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
     }
 
-    private static int FindDuplicate(List<string?> names, string? expression)
+    private sealed class ParameterNameTable
     {
-        if (expression is null || MayEvaluateDifferentlyEachTime(expression))
+        private readonly List<string?> _deduplicationKeys;
+        private readonly List<string?> _placeholderNames;
+        private HashSet<string>? _expressionDerivedPlaceholders;
+
+        public ParameterNameTable(int capacity)
         {
+            _deduplicationKeys = new List<string?>(capacity);
+            _placeholderNames = new List<string?>(capacity);
+        }
+
+        public ParameterNameTable(string?[] deduplicationKeys, string?[] placeholderNames)
+        {
+            _deduplicationKeys = new List<string?>(deduplicationKeys);
+            _placeholderNames = new List<string?>(placeholderNames);
+        }
+
+        public IReadOnlyList<string?> PlaceholderNames => _placeholderNames;
+
+        public string?[] DeduplicationKeysSnapshot() => _deduplicationKeys.ToArray();
+
+        public string?[] PlaceholderNamesSnapshot() => _placeholderNames.ToArray();
+
+        public int FindDuplicate(string? expression)
+        {
+            if (expression is null || MayEvaluateDifferentlyEachTime(expression))
+            {
+                return -1;
+            }
+
+            for (var i = 0; i < _deduplicationKeys.Count; i++)
+            {
+                if (string.Equals(_deduplicationKeys[i], expression, StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
             return -1;
         }
 
-        for (var i = 0; i < names.Count; i++)
+        public string PlaceholderAt(int parameterIndex) =>
+            TNamer.WritePlaceholder(parameterIndex, _placeholderNames[parameterIndex]);
+
+        public string Add(string? expression)
         {
-            if (string.Equals(names[i], expression, StringComparison.Ordinal))
+            var parameterIndex = _placeholderNames.Count;
+            _deduplicationKeys.Add(expression);
+
+            if (expression is not null)
             {
-                return i;
+                var placeholder = TNamer.WritePlaceholder(parameterIndex, expression);
+                if (ExpressionDerivedPlaceholders().Add(placeholder))
+                {
+                    _placeholderNames.Add(expression);
+                    return placeholder;
+                }
             }
+
+            _placeholderNames.Add(null);
+            return TNamer.WritePlaceholder(parameterIndex, null);
         }
-        return -1;
+
+        private HashSet<string> ExpressionDerivedPlaceholders()
+        {
+            if (_expressionDerivedPlaceholders is null)
+            {
+                _expressionDerivedPlaceholders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < _placeholderNames.Count; i++)
+                {
+                    if (_placeholderNames[i] is not null)
+                    {
+                        _expressionDerivedPlaceholders.Add(PlaceholderAt(i));
+                    }
+                }
+            }
+
+            return _expressionDerivedPlaceholders;
+        }
     }
 
     private static bool MayEvaluateDifferentlyEachTime(string expression) =>
@@ -194,7 +258,7 @@ public abstract class SqlStatement<TNamer, TParameter>
     private static void WriteFragmentSql(
         StringBuilder sql,
         List<TParameter> parameters,
-        List<string?> resolvedNames,
+        ParameterNameTable nameTable,
         SqlFragment<TParameter> fragment,
         string? expression)
     {
@@ -210,17 +274,15 @@ public abstract class SqlStatement<TNamer, TParameter>
             else if (element.TryGetParameter(out var param, out var nestedExpr))
             {
                 var combinedName = SqlFragment<TParameter>.CombineNames(prefix, nestedExpr);
-                var existingIndex = FindDuplicate(resolvedNames, combinedName);
+                var existingIndex = nameTable.FindDuplicate(combinedName);
                 if (existingIndex >= 0)
                 {
-                    sql.Append(TNamer.WritePlaceholder(existingIndex, combinedName));
+                    sql.Append(nameTable.PlaceholderAt(existingIndex));
                 }
                 else
                 {
-                    var paramIndex = parameters.Count;
                     parameters.Add(param);
-                    resolvedNames.Add(combinedName);
-                    sql.Append(TNamer.WritePlaceholder(paramIndex, combinedName));
+                    sql.Append(nameTable.Add(combinedName));
                 }
             }
         }
@@ -234,7 +296,7 @@ public abstract class SqlStatement<TNamer, TParameter>
         public static DeferredHole ForRawSql(string rawSql) =>
             new(null, rawSql, null);
 
-        public void WriteSql(StringBuilder sql, List<TParameter> parameters, List<string?>? resolvedNames)
+        public void WriteSql(StringBuilder sql, List<TParameter> parameters, ParameterNameTable? nameTable)
         {
             if (Fragment is null)
             {
@@ -242,7 +304,7 @@ public abstract class SqlStatement<TNamer, TParameter>
             }
             else
             {
-                WriteFragmentSql(sql, parameters, resolvedNames!, Fragment, Expression);
+                WriteFragmentSql(sql, parameters, nameTable!, Fragment, Expression);
             }
         }
     }
@@ -272,7 +334,7 @@ public abstract class SqlStatement<TNamer, TParameter>
         private readonly List<string> _literals = [];
         private readonly List<(TParameter Parameter, string? Expression)> _staticParams = [];
         private readonly List<DeferredHole> _deferredHoles = [];
-        private List<string?>? _resolvedNames;
+        private ParameterNameTable? _nameTable;
 
         public FreshBuilder((string File, int Line) cacheKey, List<TParameter> parameters)
         {
@@ -301,14 +363,15 @@ public abstract class SqlStatement<TNamer, TParameter>
 
         public string GetSql()
         {
-            var staticNames = new List<string?>(_staticParams.Count);
+            var nameTable = new ParameterNameTable(_staticParams.Count);
+            _nameTable = nameTable;
             var slotIndices = new int[_staticParams.Count];
             var slotAdded = new bool[_staticParams.Count];
 
             for (var i = 0; i < _staticParams.Count; i++)
             {
                 var (param, expr) = _staticParams[i];
-                var existing = FindDuplicate(staticNames, expr);
+                var existing = nameTable.FindDuplicate(expr);
                 if (existing >= 0)
                 {
                     slotIndices[i] = existing;
@@ -319,11 +382,12 @@ public abstract class SqlStatement<TNamer, TParameter>
                     slotIndices[i] = _parameters.Count;
                     slotAdded[i] = true;
                     _parameters.Add(param);
-                    staticNames.Add(expr);
+                    nameTable.Add(expr);
                 }
             }
 
-            _resolvedNames = new List<string?>(staticNames);
+            var staticDeduplicationKeys = nameTable.DeduplicationKeysSnapshot();
+            var staticPlaceholderNames = nameTable.PlaceholderNamesSnapshot();
 
             var hasHoles = _deferredHoles.Count > 0;
             var sql = new StringBuilder();
@@ -345,9 +409,7 @@ public abstract class SqlStatement<TNamer, TParameter>
                     case SegmentKind.Parameter:
                     {
                         var paramIndex = slotIndices[staticCursor];
-                        var placeholder = TNamer.WritePlaceholder(
-                            paramIndex,
-                            _staticParams[staticCursor].Expression);
+                        var placeholder = nameTable.PlaceholderAt(paramIndex);
                         sql.Append(placeholder);
                         segmentBuilder?.Append(placeholder);
                         if (slotAdded[staticCursor])
@@ -363,7 +425,7 @@ public abstract class SqlStatement<TNamer, TParameter>
                     {
                         sqlSegments!.Add(segmentBuilder!.ToString());
                         segmentBuilder.Clear();
-                        _deferredHoles[index].WriteSql(sql, _parameters, _resolvedNames);
+                        _deferredHoles[index].WriteSql(sql, _parameters, nameTable);
                         break;
                     }
                 }
@@ -372,7 +434,7 @@ public abstract class SqlStatement<TNamer, TParameter>
             if (!hasHoles)
             {
                 var sqlText = sql.ToString();
-                _cache.TryAdd(_cacheKey, new StaticTemplate(sqlText, slotAdded, staticNames.ToArray(), placeholders));
+                _cache.TryAdd(_cacheKey, new StaticTemplate(sqlText, slotAdded, staticPlaceholderNames, placeholders));
                 return sqlText;
             }
 
@@ -381,12 +443,13 @@ public abstract class SqlStatement<TNamer, TParameter>
             _cache.TryAdd(_cacheKey, new DynamicTemplate(
                 sqlSegments.ToArray(),
                 slotAdded,
-                staticNames.ToArray(),
+                staticDeduplicationKeys,
+                staticPlaceholderNames,
                 placeholdersIndependentOfHoles ? placeholders : null));
             return sql.ToString();
         }
 
-        public IReadOnlyList<string?> GetParameterNames() => _resolvedNames ?? [];
+        public IReadOnlyList<string?> GetParameterNames() => _nameTable?.PlaceholderNames ?? [];
 
         public IReadOnlyList<string>? GetCachedPlaceholders() => null;
     }
@@ -434,14 +497,16 @@ public abstract class SqlStatement<TNamer, TParameter>
     private sealed class DynamicTemplate(
         string[] sqlSegments,
         bool[] staticSlotAdded,
-        string?[] staticParameterNames,
+        string?[] staticDeduplicationKeys,
+        string?[] staticPlaceholderNames,
         string[]? placeholdersWhenHolesAreRawSqlOnly) : IBuilderTemplate
     {
         public IStatementBuilder CreateBuilder(List<TParameter> parameters) =>
             new DynamicReplayBuilder(
                 sqlSegments,
                 staticSlotAdded,
-                staticParameterNames,
+                staticDeduplicationKeys,
+                staticPlaceholderNames,
                 placeholdersWhenHolesAreRawSqlOnly,
                 parameters);
     }
@@ -450,23 +515,26 @@ public abstract class SqlStatement<TNamer, TParameter>
     {
         private readonly string[] _sqlSegments;
         private readonly bool[] _staticSlotAdded;
-        private readonly string?[] _staticParameterNames;
+        private readonly string?[] _staticDeduplicationKeys;
+        private readonly string?[] _staticPlaceholderNames;
         private readonly string[]? _placeholdersWhenHolesAreRawSqlOnly;
         private readonly List<TParameter> _parameters;
         private int _staticCursor;
         private readonly List<DeferredHole> _deferredHoles = [];
-        private List<string?>? _resolvedNames;
+        private ParameterNameTable? _nameTable;
 
         public DynamicReplayBuilder(
             string[] sqlSegments,
             bool[] staticSlotAdded,
-            string?[] staticParameterNames,
+            string?[] staticDeduplicationKeys,
+            string?[] staticPlaceholderNames,
             string[]? placeholdersWhenHolesAreRawSqlOnly,
             List<TParameter> parameters)
         {
             _sqlSegments = sqlSegments;
             _staticSlotAdded = staticSlotAdded;
-            _staticParameterNames = staticParameterNames;
+            _staticDeduplicationKeys = staticDeduplicationKeys;
+            _staticPlaceholderNames = staticPlaceholderNames;
             _placeholdersWhenHolesAreRawSqlOnly = placeholdersWhenHolesAreRawSqlOnly;
             _parameters = parameters;
         }
@@ -492,7 +560,7 @@ public abstract class SqlStatement<TNamer, TParameter>
         {
             if (_placeholdersWhenHolesAreRawSqlOnly is null)
             {
-                _resolvedNames = new List<string?>(_staticParameterNames);
+                _nameTable = new ParameterNameTable(_staticDeduplicationKeys, _staticPlaceholderNames);
             }
 
             var sql = new StringBuilder();
@@ -501,7 +569,7 @@ public abstract class SqlStatement<TNamer, TParameter>
                 sql.Append(_sqlSegments[i]);
                 if (i < _deferredHoles.Count)
                 {
-                    _deferredHoles[i].WriteSql(sql, _parameters, _resolvedNames);
+                    _deferredHoles[i].WriteSql(sql, _parameters, _nameTable);
                 }
             }
 
@@ -509,7 +577,7 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
 
         public IReadOnlyList<string?> GetParameterNames() =>
-            (IReadOnlyList<string?>?)_resolvedNames ?? _staticParameterNames;
+            _nameTable?.PlaceholderNames ?? _staticPlaceholderNames;
 
         public IReadOnlyList<string>? GetCachedPlaceholders() => _placeholdersWhenHolesAreRawSqlOnly;
     }
