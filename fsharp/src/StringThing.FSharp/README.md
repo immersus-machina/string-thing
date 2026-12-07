@@ -9,7 +9,7 @@ Core abstractions for the [StringThing.FSharp](https://github.com/immersus-machi
 - `SqlExecution.walk` — flattens the tree, invoking provider-supplied callbacks per literal and per parameter, with a provider-specific name formatter.
 - `RowReader<'T>` — opaque applicative reader over `DbDataReader`. Built with the `row { let! ... and! ... return ... }` CE.
 - `Row` module — column readers (`Row.int64 "id"`, `Row.stringOption "email"`, etc.) and the scalar shortcuts `Row.scalar` / `Row.scalarOption`.
-- `OrdinalCache` — internal `ConcurrentDictionary` keyed on `(format string, row type)`, populated lazily per call site. Each entry stores the result column names it was resolved against; when a reader returns different columns, the ordinals are re-resolved and the entry replaced.
+- `OrdinalCache` — internal `ConcurrentDictionary` keyed on `(format string, row type)`, populated lazily on first query. Each entry stores the result column names it was resolved against; when a reader returns different columns, the ordinals are re-resolved and the entry replaced.
 
 ## Row reader CE
 

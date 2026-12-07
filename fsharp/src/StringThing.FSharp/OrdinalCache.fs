@@ -11,7 +11,7 @@ module internal OrdinalCache =
           ResultColumnNames: string[]
           Ordinals: int[] }
 
-    let private cache = ConcurrentDictionary<string * int * Type, CachedOrdinals>()
+    let private cache = ConcurrentDictionary<string * Type, CachedOrdinals>()
 
     let private resultColumnsMatch (reader: DbDataReader) (resultColumnNames: string[]) : bool =
         let rec namesMatchFrom columnIndex =
@@ -20,11 +20,11 @@ module internal OrdinalCache =
                 && namesMatchFrom (columnIndex + 1))
         reader.FieldCount = resultColumnNames.Length && namesMatchFrom 0
 
-    let resolve (reader: DbDataReader) (filePath: string, lineNumber: int) (rowType: Type) (columns: string list) : int[] =
+    let resolve (reader: DbDataReader) (statementFormat: string) (rowType: Type) (columns: string list) : int[] =
         if List.isEmpty columns then
             Array.empty
         else
-            let key = (filePath, lineNumber, rowType)
+            let key = (statementFormat, rowType)
             match cache.TryGetValue key with
             | true, cached when cached.MappedColumns = columns && resultColumnsMatch reader cached.ResultColumnNames ->
                 cached.Ordinals

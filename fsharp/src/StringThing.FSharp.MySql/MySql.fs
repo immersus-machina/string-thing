@@ -152,8 +152,8 @@ module MySqlConnectionExtensions =
         command.CommandText <- sb.ToString()
         command
 
-    let internal resolveOrdinals (reader: DbDataReader) (cacheKey: string) (rowType: Type) (columns: string list) : int[] =
-        OrdinalCache.resolve reader (cacheKey, 0) rowType columns
+    let internal resolveOrdinals (reader: DbDataReader) (statementFormat: string) (rowType: Type) (columns: string list) : int[] =
+        OrdinalCache.resolve reader statementFormat rowType columns
 
     type MySqlConnection with
 
