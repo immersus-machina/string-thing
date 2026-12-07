@@ -28,3 +28,22 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build -c Release
+
+  sqlite-native-aot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Install native AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish native AOT
+        run: dotnet publish test/StringThing.Sqlite.Aot.IntegrationTests -c Release -r linux-x64 -o artifacts/sqlite-aot
+
+      - name: Run native AOT binary
+        run: ./artifacts/sqlite-aot/StringThing.Sqlite.Aot.IntegrationTests
