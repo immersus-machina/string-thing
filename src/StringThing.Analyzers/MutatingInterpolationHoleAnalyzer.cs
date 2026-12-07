@@ -57,8 +57,7 @@ public sealed class MutatingInterpolationHoleAnalyzer : DiagnosticAnalyzer
     {
         var interpolatedString = (IInterpolatedStringOperation)context.Operation;
 
-        var handlerType = HandlerType(interpolatedString);
-        if (handlerType is null || !sqlHandlerBaseTypes.Any(baseType => DerivesFrom(handlerType, baseType)))
+        if (!IsSqlHandler(HandlerType(interpolatedString), sqlHandlerBaseTypes))
         {
             return;
         }
@@ -74,7 +73,7 @@ public sealed class MutatingInterpolationHoleAnalyzer : DiagnosticAnalyzer
             var holeOperation = semanticModel.GetOperation(
                 WithoutOperationlessWrappers(interpolation.Expression),
                 context.CancellationToken);
-            if (holeOperation is null || !ChangesState(holeOperation))
+            if (holeOperation is null || !ChangesState(holeOperation, sqlHandlerBaseTypes))
             {
                 continue;
             }
@@ -117,12 +116,19 @@ public sealed class MutatingInterpolationHoleAnalyzer : DiagnosticAnalyzer
             : null;
     }
 
-    private static bool ChangesState(IOperation operation)
+    private static bool IsSqlHandler(ITypeSymbol? handlerType, ImmutableArray<INamedTypeSymbol> sqlHandlerBaseTypes)
+    {
+        return handlerType is not null && sqlHandlerBaseTypes.Any(baseType => DerivesFrom(handlerType, baseType));
+    }
+
+    private static bool ChangesState(IOperation operation, ImmutableArray<INamedTypeSymbol> sqlHandlerBaseTypes)
     {
         switch (operation)
         {
             case IAnonymousFunctionOperation:
             case ILocalFunctionOperation:
+                return false;
+            case IInterpolatedStringHandlerCreationOperation nestedHandler when IsSqlHandler(nestedHandler.Type, sqlHandlerBaseTypes):
                 return false;
             case IIncrementOrDecrementOperation:
             case ICompoundAssignmentOperation:
@@ -131,9 +137,17 @@ public sealed class MutatingInterpolationHoleAnalyzer : DiagnosticAnalyzer
                 return true;
             case ISimpleAssignmentOperation when !IsInitializerOfNewObject(operation):
                 return true;
+            case IArgumentOperation argument when PassesExistingVariableByReference(argument):
+                return true;
         }
 
-        return operation.ChildOperations.Any(ChangesState);
+        return operation.ChildOperations.Any(child => ChangesState(child, sqlHandlerBaseTypes));
+    }
+
+    private static bool PassesExistingVariableByReference(IArgumentOperation argument)
+    {
+        return argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out
+            && argument.Value is not (IDeclarationExpressionOperation or IDiscardOperation);
     }
 
     private static bool IsInitializerOfNewObject(IOperation assignment)

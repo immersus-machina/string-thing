@@ -74,16 +74,15 @@ public class SqlFragment<TParameter> where TParameter : class
         return $"{prefix}.{innerName}";
     }
 
-    internal static void AppendRowElements(List<SqlElement<TParameter>> elements, SqlFragment<TParameter> row, int rowIndex)
+    internal static void AppendRowElementsWithoutParameterNames(List<SqlElement<TParameter>> elements, SqlFragment<TParameter> row)
     {
         var rowElements = row.Elements;
         for (var i = 0; i < rowElements.Count; i++)
         {
             var element = rowElements[i];
-            if (element.TryGetParameter(out var parameter, out var capturedExpression))
+            if (element.TryGetParameter(out var parameter, out _))
             {
-                var rowQualifiedName = capturedExpression is null ? null : $"[{rowIndex}].{capturedExpression}";
-                elements.Add(SqlElement<TParameter>.Param(parameter, rowQualifiedName));
+                elements.Add(SqlElement<TParameter>.Param(parameter, null));
             }
             else
             {

@@ -116,6 +116,8 @@ public class MutatingInterpolationHoleAnalyzerTests
     [InlineData("((x++))")]
     [InlineData("(x > 0 ? x++ : 0)")]
     [InlineData("checked(x++)")]
+    [InlineData("System.Threading.Interlocked.Increment(ref x)")]
+    [InlineData("int.TryParse(\"5\", out x)")]
     public async Task WhenStatementHoleChangesState_ReportsDiagnostic(string holeText)
     {
         // Arrange
@@ -139,6 +141,8 @@ public class MutatingInterpolationHoleAnalyzerTests
     [InlineData("((x++))")]
     [InlineData("(x > 0 ? x++ : 0)")]
     [InlineData("checked(x++)")]
+    [InlineData("System.Threading.Interlocked.Increment(ref x)")]
+    [InlineData("int.TryParse(\"5\", out x)")]
     public async Task WhenFragmentHoleChangesState_ReportsDiagnostic(string holeText)
     {
         // Arrange
@@ -213,6 +217,26 @@ public class MutatingInterpolationHoleAnalyzerTests
                 .WithArguments("y = 2")).RunAsync(CancellationToken);
     }
 
+    [Fact]
+    public async Task WhenMutationIsInNestedSqlFragment_ReportsOnlyTheInnerHole()
+    {
+        // Arrange
+        var testCode = Program("""TestSql statement = $"SELECT {x} {(TestFragment)$"{{|#0:x++|}}"} {x}";""");
+
+        // Assert
+        await CreateTest(testCode, ExpectedDiagnostic("x++")).RunAsync(CancellationToken);
+    }
+
+    [Fact]
+    public async Task WhenMutationIsInNestedPlainString_ReportsTheSqlHole()
+    {
+        // Arrange
+        var testCode = Program("""TestSql statement = $"SELECT {x} {{|#0:$"{x++}"|}} {x}";""");
+
+        // Assert
+        await CreateTest(testCode, ExpectedDiagnostic("$\"{x++}\"")).RunAsync(CancellationToken);
+    }
+
     [Theory]
     [InlineData("x")]
     [InlineData("x + 1")]
@@ -223,6 +247,7 @@ public class MutatingInterpolationHoleAnalyzerTests
     [InlineData("new { Value = x }.Value")]
     [InlineData("((System.Func<int, int>)(value => value += 1))(x)")]
     [InlineData("Local(x)")]
+    [InlineData("int.TryParse(\"5\", out _)")]
     public async Task WhenHoleDoesNotChangeState_NoDiagnostic(string holeText)
     {
         // Arrange
@@ -235,6 +260,16 @@ public class MutatingInterpolationHoleAnalyzerTests
                         return value;
                     }
             """);
+
+        // Assert
+        await CreateTest(testCode).RunAsync(CancellationToken);
+    }
+
+    [Fact]
+    public async Task WhenHoleDeclaresOutVariable_NoDiagnostic()
+    {
+        // Arrange
+        var testCode = Program("""TestSql statement = $"SELECT {x} {int.TryParse("5", out var parsed)} {x}";""");
 
         // Assert
         await CreateTest(testCode).RunAsync(CancellationToken);

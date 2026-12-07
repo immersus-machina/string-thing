@@ -84,7 +84,7 @@ public sealed class SqlServerSql : SqlServerStatement<NamedParameterNamer>
                 elements.Add(SqlElement<SqlParameter>.Literal(", "));
             }
 
-            SqlFragment<SqlParameter>.AppendRowElements(elements, rows[i].RowValues, i);
+            SqlFragment<SqlParameter>.AppendRowElementsWithoutParameterNames(elements, rows[i].RowValues);
         }
         return SqlFragment<SqlParameter>.CreateRecording(elements);
     }

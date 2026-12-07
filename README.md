@@ -90,7 +90,7 @@ StringThing ships a Roslyn analyzer that runs in your IDE and at build time:
 |----|----------|-------------|
 | ST0001 | Error | Multiple interpolated SQL statements on the same source line |
 | ST0002 | Error | `QueryString<T>` called with a `T` that is neither a supported scalar nor a `[StringThingRow]` type |
-| ST0003 | Error | Interpolation hole in a SQL statement or fragment changes state (`{x++}`, `{x = 5}`, `{x += 1}`) |
+| ST0003 | Error | Interpolation hole in a SQL statement or fragment changes state (`{x++}`, `{x = 5}`, `{x += 1}`, `{Interlocked.Increment(ref x)}`) |
 
 StringThing caches interpolated string templates by source location. Two SQL statements on the same line share a cache key, which causes silent incorrect parameter binding. The analyzer prevents this at compile time.
 
@@ -114,6 +114,8 @@ PostgresSql statement = $"SELECT {x}, {x++}, {x}";
 var previous = x++;
 PostgresSql statement = $"SELECT {previous}, {previous}, {x}";
 ```
+
+ST0003 sees mutations written in the hole itself. It cannot see a method or property getter that changes a variable another hole reads: in `{x} {Bump()} {x}`, where `Bump()` increments `x`, both `{x}` holes still share the first value. Read such values into locals before building the statement.
 
 The analyzer is included automatically when you reference any StringThing package.
 

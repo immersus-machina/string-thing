@@ -77,7 +77,7 @@ public sealed class MySql : MySqlStatement<NamedParameterNamer>
                 elements.Add(SqlElement<MySqlParameter>.Literal(", "));
             }
 
-            SqlFragment<MySqlParameter>.AppendRowElements(elements, rows[i].RowValues, i);
+            SqlFragment<MySqlParameter>.AppendRowElementsWithoutParameterNames(elements, rows[i].RowValues);
         }
         return SqlFragment<MySqlParameter>.CreateRecording(elements);
     }

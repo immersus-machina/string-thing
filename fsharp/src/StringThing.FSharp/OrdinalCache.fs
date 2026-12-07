@@ -7,7 +7,8 @@ open System.Data.Common
 module internal OrdinalCache =
 
     type private CachedOrdinals =
-        { ResultColumnNames: string[]
+        { MappedColumns: string list
+          ResultColumnNames: string[]
           Ordinals: int[] }
 
     let private cache = ConcurrentDictionary<string * int * Type, CachedOrdinals>()
@@ -25,9 +26,10 @@ module internal OrdinalCache =
         else
             let key = (filePath, lineNumber, rowType)
             match cache.TryGetValue key with
-            | true, cached when resultColumnsMatch reader cached.ResultColumnNames -> cached.Ordinals
+            | true, cached when cached.MappedColumns = columns && resultColumnsMatch reader cached.ResultColumnNames ->
+                cached.Ordinals
             | _ ->
                 let ordinals = columns |> List.map reader.GetOrdinal |> List.toArray
                 let resultColumnNames = Array.init reader.FieldCount reader.GetName
-                cache.[key] <- { ResultColumnNames = resultColumnNames; Ordinals = ordinals }
+                cache.[key] <- { MappedColumns = columns; ResultColumnNames = resultColumnNames; Ordinals = ordinals }
                 ordinals

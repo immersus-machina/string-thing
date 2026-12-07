@@ -379,3 +379,21 @@ let QueryStringSingle_WhenSelectStarTargetsTablesWithDifferentColumnOrderAtSameC
     let expectedEmailFirstContact : Contact = { Id = 2L; Name = "bob"; Email = Some "bob@example.com" }
     Assert.Equal(expectedNameFirstContact, contactFromNameFirstTable)
     Assert.Equal(expectedEmailFirstContact, contactFromEmailFirstTable)
+
+let querySingleUserText (connection: SqliteConnection) (reader: RowReader<string>) : string =
+    connection.QueryStringSingle reader $"""
+        SELECT name, email FROM users WHERE id = {1L}
+        """
+
+[<Fact>]
+let QueryStringSingle_WhenSameSqlUsesReadersMappingDifferentColumns_ReadsEachReadersColumn () =
+    // Arrange
+    use connection = createDatabase ()
+
+    // Act
+    let name = querySingleUserText connection (Row.string "name")
+    let email = querySingleUserText connection (Row.string "email")
+
+    // Assert
+    Assert.Equal("alice", name)
+    Assert.Equal("alice@example.com", email)

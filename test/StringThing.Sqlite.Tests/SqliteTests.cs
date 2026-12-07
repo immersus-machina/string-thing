@@ -153,7 +153,7 @@ public class SqliteTests
     }
 
     [Fact]
-    public void InsertRows_WhenFragmentStoredInVariable_GivesEveryRowDistinctNamedPlaceholders()
+    public void InsertRows_WhenFragmentStoredInVariable_GivesEveryRowDistinctPositionalPlaceholders()
     {
         // Arrange
         TestRow[] rows = [new(1, "alice"), new(2, "bob")];
@@ -164,9 +164,7 @@ public class SqliteTests
 
         // Assert
         object[] expectedParameters = [1, "alice", 2, "bob"];
-        Assert.Equal(
-            "INSERT INTO t (id, name) VALUES (@values___0_Id, @values___0_Name), (@values___1_Id, @values___1_Name)",
-            stmt.Sql);
+        Assert.Equal("INSERT INTO t (id, name) VALUES (@p0, @p1), (@p2, @p3)", stmt.Sql);
         Assert.Equal(expectedParameters, Values(stmt.Parameters));
     }
 

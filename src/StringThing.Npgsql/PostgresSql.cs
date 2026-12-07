@@ -35,7 +35,7 @@ public sealed class PostgresSql : PostgresStatement<PostgresParameterNamer>
                 elements.Add(SqlElement<NpgsqlParameter>.Literal(", "));
             }
 
-            SqlFragment<NpgsqlParameter>.AppendRowElements(elements, rows[i].RowValues, i);
+            SqlFragment<NpgsqlParameter>.AppendRowElementsWithoutParameterNames(elements, rows[i].RowValues);
         }
         return SqlFragment<NpgsqlParameter>.CreateRecording(elements);
     }

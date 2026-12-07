@@ -21,7 +21,9 @@ Compile-time type-safe interpolated SQL for .NET. Built on C# 10 interpolated st
 
 ## Analyzer: ST0003
 
-Parameters inside one statement or fragment are deduplicated by hole expression text. A hole that changes state (`{x++}`, `{x = 5}`, `{x ??= y}`) lets same-text holes carry different values that still merge into one parameter. `ST0003` makes any increment, decrement, or assignment inside a `SqlStatement`/`SqlFragment` interpolation hole a compile error.
+Parameters inside one statement or fragment are deduplicated by hole expression text. A hole that changes state (`{x++}`, `{x = 5}`, `{x ??= y}`) lets same-text holes carry different values that still merge into one parameter. `ST0003` makes a hole in a `SqlStatement`/`SqlFragment` interpolated string a compile error when its expression contains an increment, decrement, assignment, compound or `??=` assignment, deconstruction assignment, or a `ref`/`out` argument that passes an existing variable.
+
+Deliberately not flagged: code inside lambdas and local functions (it does not run as part of the hole), object/collection initializer and anonymous-object member assignments (they initialize a new object), `out var`/`out _` (they declare rather than mutate), and holes of a nested SQL statement/fragment (analyzed on their own). Mutations hidden inside a called method or property getter (`{x} {Bump()} {x}`) are not detectable and remain a documented limitation.
 
 The analyzers are wired to all projects in the solution via `Directory.Build.props`. For NuGet distribution, include the analyzer DLL under `analyzers/dotnet/cs/` in the package.
 
