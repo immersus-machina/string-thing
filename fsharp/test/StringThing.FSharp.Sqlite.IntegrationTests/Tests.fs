@@ -310,3 +310,72 @@ let ``Unsupported parameter type throws helpful runtime error`` () =
 
     Assert.Contains("Unsupported parameter type", ex.Message)
     Assert.Contains("IPAddress", ex.Message)
+
+// -- Ordinal cache revalidation --
+
+type Contact =
+    { Id: int64
+      Name: string
+      Email: string option }
+
+let contactRow : RowReader<Contact> =
+    row {
+        let! id    = Row.int64 "Id"
+        and! name  = Row.string "Name"
+        and! email = Row.stringOption "Email"
+        return { Id = id; Name = name; Email = email }
+    }
+
+let queryUserAsContactWithColumnList (connection: SqliteConnection) (columnList: string) (userId: int64) : Contact =
+    connection.QueryStringSingle contactRow $"""
+        SELECT {Sqlite.unsafe columnList}
+        FROM users
+        WHERE id = {userId}
+        """
+
+let querySingleContactFromTable (connection: SqliteConnection) (tableName: string) : Contact =
+    connection.QueryStringSingle contactRow $"""
+        SELECT * FROM {Sqlite.unsafe tableName}
+        """
+
+let createContactTablesWithDifferentColumnOrder (connection: SqliteConnection) =
+    use create = connection.CreateCommand()
+    create.CommandText <-
+        "CREATE TABLE contacts_name_first (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Email TEXT); \
+         CREATE TABLE contacts_email_first (Id INTEGER PRIMARY KEY, Email TEXT, Name TEXT NOT NULL); \
+         INSERT INTO contacts_name_first (Id, Name, Email) VALUES (1, 'alice', 'alice@example.com'); \
+         INSERT INTO contacts_email_first (Id, Email, Name) VALUES (2, 'bob@example.com', 'bob')"
+    create.ExecuteNonQuery() |> ignore
+
+[<Fact>]
+let QueryStringSingle_WhenUnsafeColumnListIsReorderedAtSameCallSite_MapsColumnsByName () =
+    // Arrange
+    use connection = createDatabase ()
+    let userId = 1L
+
+    // Act
+    let contactFromOriginalOrder =
+        queryUserAsContactWithColumnList connection "id AS Id, name AS Name, email AS Email" userId
+    let contactFromReorderedColumns =
+        queryUserAsContactWithColumnList connection "id AS Id, email AS Email, name AS Name" userId
+
+    // Assert
+    let expectedContact : Contact = { Id = userId; Name = "alice"; Email = Some "alice@example.com" }
+    Assert.Equal(expectedContact, contactFromOriginalOrder)
+    Assert.Equal(expectedContact, contactFromReorderedColumns)
+
+[<Fact>]
+let QueryStringSingle_WhenSelectStarTargetsTablesWithDifferentColumnOrderAtSameCallSite_MapsColumnsByName () =
+    // Arrange
+    use connection = createDatabase ()
+    createContactTablesWithDifferentColumnOrder connection
+
+    // Act
+    let contactFromNameFirstTable = querySingleContactFromTable connection "contacts_name_first"
+    let contactFromEmailFirstTable = querySingleContactFromTable connection "contacts_email_first"
+
+    // Assert
+    let expectedNameFirstContact : Contact = { Id = 1L; Name = "alice"; Email = Some "alice@example.com" }
+    let expectedEmailFirstContact : Contact = { Id = 2L; Name = "bob"; Email = Some "bob@example.com" }
+    Assert.Equal(expectedNameFirstContact, contactFromNameFirstTable)
+    Assert.Equal(expectedEmailFirstContact, contactFromEmailFirstTable)

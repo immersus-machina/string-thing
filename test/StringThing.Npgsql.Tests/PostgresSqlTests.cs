@@ -38,6 +38,17 @@ public class PostgresSqlTests
     }
 
     [Fact]
+    public void WhenConcatenatingInterpolatedStringsWithoutHoles_KeepsEveryLiteral()
+    {
+        // Act
+        PostgresSql stmt = $"SELECT * " + $"FROM users";
+
+        // Assert
+        Assert.Equal("SELECT * FROM users", stmt.Sql);
+        Assert.Empty(stmt.Parameters);
+    }
+
+    [Fact]
     public void WhenInterpolatingSingleInteger_CapturesAsDollarOnePlaceholder()
     {
         // Arrange
@@ -374,6 +385,38 @@ public class PostgresSqlTests
     private int _callCounter;
     private int GetValue() => ++_callCounter;
 
+#pragma warning disable ST0003
+    [Fact]
+    public void WhenSamePostIncrementInterpolatedTwice_DoesNotDeduplicate()
+    {
+        // Arrange
+        var counter = 1;
+
+        // Act
+        PostgresSql stmt = $"a={counter++} OR b={counter++}";
+
+        // Assert
+        object[] expectedParameters = [1, 2];
+        Assert.Equal("a=$1 OR b=$2", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    [Fact]
+    public void WhenSameAssignmentInterpolatedTwice_DoesNotDeduplicate()
+    {
+        // Arrange
+        var counter = 1;
+
+        // Act
+        PostgresSql stmt = $"a={counter += 1} OR b={counter += 1}";
+
+        // Assert
+        object[] expectedParameters = [2, 3];
+        Assert.Equal("a=$1 OR b=$2", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+#pragma warning restore ST0003
+
     // --- Fragment splicing tests ---
 
     [Fact]
@@ -631,6 +674,107 @@ public class PostgresSqlTests
             "SELECT * FROM orders WHERE amount > $1 AND status = $2",
             stmt.Sql);
         Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    // --- Repeated calls at one call site ---
+
+    private static PostgresSql SelectByIdFrom(string table, int id) =>
+        $"SELECT * FROM {Sql.Unsafe(table)} WHERE id = {id}";
+
+    private static PostgresSql SelectOrderedBy(string orderBy) =>
+        $"SELECT * FROM users {Sql.Unsafe(orderBy)}";
+
+    private static PostgresSql SelectFromWhere(string table, int minAmount, PostgresFragment filter) =>
+        $"SELECT * FROM {Sql.Unsafe(table)} WHERE amount > {minAmount} AND {filter}";
+
+    private static PostgresSql SelectWhere(PostgresFragment filter) =>
+        $"SELECT * FROM users WHERE {filter}";
+
+    private static PostgresFragment ColumnEquals(string column, int value) =>
+        $"{Sql.Unsafe(column)} = {value}";
+
+    private static PostgresSql SelectWithId(int id) =>
+        $"SELECT * FROM users WHERE id = {id}";
+
+    [Fact]
+    public void WhenSameCallSiteSplicesDifferentUnsafeSqlAlongsideParameter_UsesCurrentUnsafeText()
+    {
+        // Arrange
+        var firstStatement = SelectByIdFrom("users", 1);
+        _ = firstStatement.Sql;
+
+        // Act
+        var secondStatement = SelectByIdFrom("archive", 2);
+
+        // Assert
+        object[] expectedParameters = [2];
+        Assert.Equal("SELECT * FROM archive WHERE id = $1", secondStatement.Sql);
+        Assert.Equal(expectedParameters, Values(secondStatement.Parameters));
+    }
+
+    [Fact]
+    public void WhenSameCallSiteSplicesDifferentUnsafeOrderBy_UsesCurrentUnsafeText()
+    {
+        // Arrange
+        var firstStatement = SelectOrderedBy("ORDER BY name");
+        _ = firstStatement.Sql;
+
+        // Act
+        var secondStatement = SelectOrderedBy("ORDER BY created_at DESC");
+
+        // Assert
+        Assert.Equal("SELECT * FROM users ORDER BY created_at DESC", secondStatement.Sql);
+        Assert.Empty(secondStatement.Parameters);
+    }
+
+    [Fact]
+    public void WhenSameCallSiteSplicesDifferentUnsafeSqlAlongsideFragment_UsesCurrentUnsafeText()
+    {
+        // Arrange
+        PostgresFragment shippedFilter = $"status = {"shipped"}";
+        var firstStatement = SelectFromWhere("orders", 100, shippedFilter);
+        _ = firstStatement.Sql;
+        PostgresFragment pendingFilter = $"status = {"pending"}";
+
+        // Act
+        var secondStatement = SelectFromWhere("archived_orders", 200, pendingFilter);
+
+        // Assert
+        object[] expectedParameters = [200, "pending"];
+        Assert.Equal("SELECT * FROM archived_orders WHERE amount > $1 AND status = $2", secondStatement.Sql);
+        Assert.Equal(expectedParameters, Values(secondStatement.Parameters));
+    }
+
+    [Fact]
+    public void WhenSameCallSiteSplicesFragmentsWithDifferentUnsafeSql_UsesCurrentFragmentText()
+    {
+        // Arrange
+        var firstStatement = SelectWhere(ColumnEquals("id", 1));
+        _ = firstStatement.Sql;
+
+        // Act
+        var secondStatement = SelectWhere(ColumnEquals("owner_id", 2));
+
+        // Assert
+        object[] expectedParameters = [2];
+        Assert.Equal("SELECT * FROM users WHERE owner_id = $1", secondStatement.Sql);
+        Assert.Equal(expectedParameters, Values(secondStatement.Parameters));
+    }
+
+    [Fact]
+    public void WhenSameCallSiteHasOnlyParameters_ReusesCachedSqlWithCurrentValues()
+    {
+        // Arrange
+        var firstStatement = SelectWithId(1);
+        _ = firstStatement.Sql;
+
+        // Act
+        var secondStatement = SelectWithId(2);
+
+        // Assert
+        object[] expectedParameters = [2];
+        Assert.Equal("SELECT * FROM users WHERE id = $1", secondStatement.Sql);
+        Assert.Equal(expectedParameters, Values(secondStatement.Parameters));
     }
 
     // --- Tier 2: additional standard .NET types ---
@@ -1010,6 +1154,39 @@ public class PostgresSqlTests
         // Assert
         Assert.Equal("INSERT INTO t (id, name) VALUES ($1, $2)", stmt.Sql);
         object[] expectedParameters = [1, "alice"];
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    [Fact]
+    public void InsertRows_WhenFragmentStoredInVariable_BindsEveryRowSeparately()
+    {
+        // Arrange
+        TestRow[] rows = [new(1, "alice"), new(2, "bob")];
+        var values = PostgresSql.InsertRows(rows);
+
+        // Act
+        PostgresSql stmt = $"INSERT INTO t (id, name) VALUES {values}";
+
+        // Assert
+        object[] expectedParameters = [1, "alice", 2, "bob"];
+        Assert.Equal("INSERT INTO t (id, name) VALUES ($1, $2), ($3, $4)", stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    [Fact]
+    public void InsertRows_WhenStoredFragmentIsNestedInAnotherFragment_BindsEveryRowSeparately()
+    {
+        // Arrange
+        TestRow[] rows = [new(1, "alice"), new(2, "bob")];
+        var values = PostgresSql.InsertRows(rows);
+        PostgresFragment valuesClause = $"VALUES {values}";
+
+        // Act
+        PostgresSql stmt = $"INSERT INTO t (id, name) {valuesClause}";
+
+        // Assert
+        object[] expectedParameters = [1, "alice", 2, "bob"];
+        Assert.Equal("INSERT INTO t (id, name) VALUES ($1, $2), ($3, $4)", stmt.Sql);
         Assert.Equal(expectedParameters, Values(stmt.Parameters));
     }
 

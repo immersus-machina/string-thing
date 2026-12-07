@@ -145,6 +145,8 @@ var tableName = Sql.Unsafe("users");
 MySql statement = $"SELECT * FROM {tableName} WHERE id = {userId}";
 ```
 
+The raw text is spliced in as written and never cached: it is rendered again on every call, so it can differ between calls at the same call site. Never pass user input to `Sql.Unsafe`.
+
 ---
 
 Built by [Immersus Machina](https://www.immersus-machina.com)

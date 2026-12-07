@@ -10,7 +10,7 @@ Compile-time type-safe interpolated SQL for .NET. Built on C# 10 interpolated st
 - `src/StringThing.MySql/` — `MySql`, `MySqlValue` (namespace: `StringThing.MySql`)
 - `src/StringThing.Sqlite/` — `SqliteSql`, `SqliteValue` (namespace: `StringThing.Sqlite`)
 - `src/StringThing.Core/Aot/` — `IStringThingRow<TSelf>` interface and `[StringThingRow]` attribute (namespace: `StringThing.Aot`); each provider's `<Provider>ResultExtensions.cs` houses `QueryString<T>`, `ExecuteString`, etc. constrained on `IStringThingRow<T>`
-- `src/StringThing.Analyzers/` — Roslyn analyzer (targets `netstandard2.0`), ships `ST0001`
+- `src/StringThing.Analyzers/` — Roslyn analyzer (targets `netstandard2.0`), ships `ST0001`, `ST0002`, `ST0003`
 - `src/StringThing.Aot.Generator/` — Roslyn incremental source generator (targets `netstandard2.0`), emits `IStringThingRow<T>` implementations for `[StringThingRow]`-marked types. Ships in `analyzers/dotnet/cs/` of each provider package
 - `test/` — one test project per library, xUnit v3, runs via `dotnet run`
 - `benchmarks/StringThing.Benchmarks/` — BenchmarkDotNet, SQLite in-memory
@@ -19,7 +19,18 @@ Compile-time type-safe interpolated SQL for .NET. Built on C# 10 interpolated st
 
 `SqlStatement` caches interpolated string templates keyed on `(CallerFilePath, CallerLineNumber)`. Two handler invocations on the same source line share a cache key, causing silent incorrect parameter binding. The analyzer `ST0001` makes this a compile error.
 
-The analyzer is wired to all projects in the solution via `Directory.Build.props`. For NuGet distribution, include the analyzer DLL under `analyzers/dotnet/cs/` in the package.
+## Analyzer: ST0003
+
+Parameters inside one statement or fragment are deduplicated by hole expression text. A hole that changes state (`{x++}`, `{x = 5}`, `{x ??= y}`) lets same-text holes carry different values that still merge into one parameter. `ST0003` makes any increment, decrement, or assignment inside a `SqlStatement`/`SqlFragment` interpolation hole a compile error.
+
+The analyzers are wired to all projects in the solution via `Directory.Build.props`. For NuGet distribution, include the analyzer DLL under `analyzers/dotnet/cs/` in the package.
+
+## Caching invariants
+
+- The per-call-site template caches only what is written in the source: literal text, parameter placeholders, and deduplication decisions. Anything whose content can change between calls (fragment holes, `Sql.Unsafe` text) must be a deferred hole re-rendered on every call, never an `AppendLiteral`.
+- Placeholders stay cacheable when every hole is raw `Sql.Unsafe` text, because raw text adds no parameters. A fragment hole disables placeholder caching.
+- Cached column ordinals are reused only after the reader's column names match the layout they were resolved against. Never key reuse on the call site or SQL text alone.
+- Regression tests for caching must call one call site at least twice with different inputs (route the calls through a helper method).
 
 ## Build and test
 

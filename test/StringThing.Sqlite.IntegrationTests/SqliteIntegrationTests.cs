@@ -242,6 +242,37 @@ public class SqliteIntegrationTests
         Assert.Equal(["eve", "frank", "grace"], names);
     }
 
+    [Fact]
+    public void WhenInsertingRowsFragmentStoredInVariable_InsertsEveryRow()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        InsertUser[] users =
+        [
+            new(60, "heidi", "heidi@example.com"),
+            new(61, "ivan", null),
+        ];
+        var values = SqliteSql.InsertRows(users);
+        SqliteSql stmt = $"INSERT INTO users (id, name, email) VALUES {values}";
+        using var command = stmt.ToCommand(connection);
+
+        // Act
+        command.ExecuteNonQuery();
+
+        // Assert
+        using var verify = connection.CreateCommand();
+        verify.CommandText = "SELECT id, name, email FROM users WHERE id >= 60 ORDER BY id";
+        using var reader = verify.ExecuteReader();
+        var insertedRows = new List<(long Id, string Name, string? Email)>();
+        while (reader.Read())
+        {
+            insertedRows.Add((reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
+        (long Id, string Name, string? Email)[] expectedRows = [(60, "heidi", "heidi@example.com"), (61, "ivan", null)];
+        Assert.Equal(expectedRows, insertedRows);
+    }
+
     // --- AOT-generated row mapping ([StringThingRow]) ---
 
     [Fact]
@@ -293,6 +324,98 @@ public class SqliteIntegrationTests
         Assert.Equal(1, user.Id);
         Assert.Equal("alice", user.Name);
         Assert.Equal("alice@example.com", user.Email);
+    }
+
+    private static RowUser QueryUserSelectingUnsafeColumns(SqliteConnection connection, string columns, long userId) =>
+        connection.QueryStringSingle<RowUser>($"SELECT {Sql.Unsafe(columns)} FROM users WHERE id = {userId}");
+
+    private static RowUser QueryUserSelectingFragmentColumns(SqliteConnection connection, SqliteFragment columns, long userId) =>
+        connection.QueryStringSingle<RowUser>($"SELECT {columns} FROM users WHERE id = {userId}");
+
+    private static RowUser QueryUserFromUnsafeTable(SqliteConnection connection, string table, long userId) =>
+        connection.QueryStringSingle<RowUser>($"SELECT * FROM {Sql.Unsafe(table)} WHERE id = {userId}");
+
+    [Fact]
+    public void QueryStringSingle_WhenSameCallSiteSelectsUnsafeColumnsInDifferentOrder_ResolvesOrdinalsPerQuery()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        QueryUserSelectingUnsafeColumns(connection, "id AS Id, name AS Name, email AS Email", 1);
+
+        // Act
+        var user = QueryUserSelectingUnsafeColumns(connection, "id AS Id, email AS Email, name AS Name", 1);
+
+        // Assert
+        Assert.Equal(1, user.Id);
+        Assert.Equal("alice", user.Name);
+        Assert.Equal("alice@example.com", user.Email);
+    }
+
+    [Fact]
+    public void QueryStringSingle_WhenSameCallSiteSelectsFragmentColumnsInDifferentOrder_ResolvesOrdinalsPerQuery()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        SqliteFragment nameFirstColumns = $"id AS Id, name AS Name, email AS Email";
+        SqliteFragment emailFirstColumns = $"id AS Id, email AS Email, name AS Name";
+        QueryUserSelectingFragmentColumns(connection, nameFirstColumns, 1);
+
+        // Act
+        var user = QueryUserSelectingFragmentColumns(connection, emailFirstColumns, 1);
+
+        // Assert
+        Assert.Equal(1, user.Id);
+        Assert.Equal("alice", user.Name);
+        Assert.Equal("alice@example.com", user.Email);
+    }
+
+    [Fact]
+    public void QueryStringSingle_WhenSameCallSiteSelectsStarFromTablesWithDifferentColumnOrder_ResolvesOrdinalsPerQuery()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        using var createArchive = connection.CreateCommand();
+        createArchive.CommandText = """
+            CREATE TABLE archived_users (email TEXT, name TEXT NOT NULL, id INTEGER PRIMARY KEY);
+            INSERT INTO archived_users (id, name, email) VALUES (7, 'zoe', 'zoe@example.com');
+            """;
+        createArchive.ExecuteNonQuery();
+        QueryUserFromUnsafeTable(connection, "users", 1);
+
+        // Act
+        var user = QueryUserFromUnsafeTable(connection, "archived_users", 7);
+
+        // Assert
+        Assert.Equal(7, user.Id);
+        Assert.Equal("zoe", user.Name);
+        Assert.Equal("zoe@example.com", user.Email);
+    }
+
+    private static RowUser QueryUserById(SqliteConnection connection, long userId) =>
+        connection.QueryStringSingle<RowUser>($"SELECT * FROM users WHERE id = {userId}");
+
+    [Fact]
+    public void QueryStringSingle_WhenSameSqlReturnsColumnsInDifferentOrder_ResolvesOrdinalsPerQuery()
+    {
+        // Arrange
+        using var connection = CreateDatabase();
+        using var reorderedConnection = new SqliteConnection("Data Source=:memory:");
+        reorderedConnection.Open();
+        using var createReordered = reorderedConnection.CreateCommand();
+        createReordered.CommandText = """
+            CREATE TABLE users (email TEXT, name TEXT NOT NULL, id INTEGER PRIMARY KEY);
+            INSERT INTO users (id, name, email) VALUES (1, 'zoe', 'zoe@example.com');
+            """;
+        createReordered.ExecuteNonQuery();
+        QueryUserById(connection, 1);
+
+        // Act
+        var user = QueryUserById(reorderedConnection, 1);
+
+        // Assert
+        Assert.Equal(1, user.Id);
+        Assert.Equal("zoe", user.Name);
+        Assert.Equal("zoe@example.com", user.Email);
     }
 
     [Fact]

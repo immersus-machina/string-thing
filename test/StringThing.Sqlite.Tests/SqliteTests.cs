@@ -152,4 +152,42 @@ public class SqliteTests
         Assert.Equal(expectedParameters, Values(stmt.Parameters));
     }
 
+    [Fact]
+    public void InsertRows_WhenFragmentStoredInVariable_GivesEveryRowDistinctNamedPlaceholders()
+    {
+        // Arrange
+        TestRow[] rows = [new(1, "alice"), new(2, "bob")];
+        var values = SqliteSql.InsertRows(rows);
+
+        // Act
+        SqliteSql stmt = $"INSERT INTO t (id, name) VALUES {values}";
+
+        // Assert
+        object[] expectedParameters = [1, "alice", 2, "bob"];
+        Assert.Equal(
+            "INSERT INTO t (id, name) VALUES (@values___0_Id, @values___0_Name), (@values___1_Id, @values___1_Name)",
+            stmt.Sql);
+        Assert.Equal(expectedParameters, Values(stmt.Parameters));
+    }
+
+    private static SqliteSql SelectByIdFrom(string table, int id) =>
+        $"SELECT * FROM {Sql.Unsafe(table)} WHERE id = {id}";
+
+    [Fact]
+    public void ToCommand_WhenSameCallSiteSplicesDifferentUnsafeSql_UsesCurrentTextAndNamedParameters()
+    {
+        // Arrange
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        using var firstCommand = SelectByIdFrom("users", 1).ToCommand(connection);
+
+        // Act
+        using var secondCommand = SelectByIdFrom("archive", 2).ToCommand(connection);
+
+        // Assert
+        Assert.Equal("SELECT * FROM archive WHERE id = @id", secondCommand.CommandText);
+        var parameter = Assert.Single(secondCommand.Parameters.Cast<SqliteParameter>());
+        Assert.Equal("@id", parameter.ParameterName);
+        Assert.Equal(2, parameter.Value);
+    }
+
 }

@@ -9,7 +9,7 @@ Core abstractions for the [StringThing.FSharp](https://github.com/immersus-machi
 - `SqlExecution.walk` — flattens the tree, invoking provider-supplied callbacks per literal and per parameter, with a provider-specific name formatter.
 - `RowReader<'T>` — opaque applicative reader over `DbDataReader`. Built with the `row { let! ... and! ... return ... }` CE.
 - `Row` module — column readers (`Row.int64 "id"`, `Row.stringOption "email"`, etc.) and the scalar shortcuts `Row.scalar` / `Row.scalarOption`.
-- `OrdinalCache` — internal `ConcurrentDictionary` keyed on `(format string, row type)`, populated lazily per call site.
+- `OrdinalCache` — internal `ConcurrentDictionary` keyed on `(format string, row type)`, populated lazily per call site. Each entry stores the result column names it was resolved against; when a reader returns different columns, the ordinals are re-resolved and the entry replaced.
 
 ## Row reader CE
 
@@ -27,7 +27,7 @@ let userRow : RowReader<User> =
     }
 ```
 
-The CE uses F#'s built-in applicative syntax (`let! / and!` — also seen in `async { }`, `task { }`, `option { }`). Each column reader contributes its name to a list and its read action to a chain. The provider resolves the column names to ordinals once per call site (cached), then applies the materializer chain per row.
+The CE uses F#'s built-in applicative syntax (`let! / and!` — also seen in `async { }`, `task { }`, `option { }`). Each column reader contributes its name to a list and its read action to a chain. The provider resolves the column names to ordinals once per call site (cached, and re-resolved when the result columns differ from the cached ones), then applies the materializer chain per row.
 
 Forgetting a column produces an error on the `return` line at the unbound name — local to the block.
 

@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text;
 using StringThing.UnsafeSql;
@@ -11,7 +11,7 @@ public abstract class SqlStatement<TNamer, TParameter>
     where TParameter : class
 {
     private static readonly ConcurrentDictionary<(string File, int Line), IBuilderTemplate> _cache = new();
-    private static readonly ConcurrentDictionary<(string File, int Line, Type RowType), int[]> _ordinalCache = new();
+    private static readonly ConcurrentDictionary<(string File, int Line, Type RowType), ResolvedOrdinals> _ordinalCache = new();
 
     private readonly (string File, int Line) _cacheKey;
     private readonly IStatementBuilder _builder;
@@ -54,14 +54,54 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
     }
 
-    internal bool TryGetCachedOrdinals(Type rowType, [NotNullWhen(true)] out int[]? ordinals)
+    internal int[] ResolveOrdinals(DbDataReader reader, Type rowType, string[] mappedColumnNames)
     {
-        return _ordinalCache.TryGetValue((_cacheKey.File, _cacheKey.Line, rowType), out ordinals);
+        var ordinalCacheKey = (_cacheKey.File, _cacheKey.Line, rowType);
+        if (_ordinalCache.TryGetValue(ordinalCacheKey, out var cached) && cached.MatchesResultColumnsOf(reader))
+        {
+            return cached.Ordinals;
+        }
+
+        var ordinals = new int[mappedColumnNames.Length];
+        for (var i = 0; i < mappedColumnNames.Length; i++)
+        {
+            ordinals[i] = reader.GetOrdinal(mappedColumnNames[i]);
+        }
+
+        _ordinalCache[ordinalCacheKey] = new ResolvedOrdinals(ReadResultColumnNames(reader), ordinals);
+        return ordinals;
     }
 
-    internal void CacheOrdinals(Type rowType, int[] ordinals)
+    private static string[] ReadResultColumnNames(DbDataReader reader)
     {
-        _ordinalCache[(_cacheKey.File, _cacheKey.Line, rowType)] = ordinals;
+        var resultColumnNames = new string[reader.FieldCount];
+        for (var i = 0; i < resultColumnNames.Length; i++)
+        {
+            resultColumnNames[i] = reader.GetName(i);
+        }
+
+        return resultColumnNames;
+    }
+
+    private sealed record ResolvedOrdinals(string[] ResultColumnNames, int[] Ordinals)
+    {
+        public bool MatchesResultColumnsOf(DbDataReader reader)
+        {
+            if (reader.FieldCount != ResultColumnNames.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < ResultColumnNames.Length; i++)
+            {
+                if (!string.Equals(reader.GetName(i), ResultColumnNames[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,13 +113,13 @@ public abstract class SqlStatement<TNamer, TParameter>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void AppendFormatted(UnsafeSqlFragment rawSqlFragment)
     {
-        _builder.AppendLiteral(rawSqlFragment.RawText);
+        _builder.AppendHole(DeferredHole.ForRawSql(rawSqlFragment.RawText));
     }
 
     public void AppendFormatted(SqlFragment<TParameter> fragment,
         [CallerArgumentExpression(nameof(fragment))] string? expression = null)
     {
-        _builder.AppendFragment(fragment, expression);
+        _builder.AppendHole(DeferredHole.ForFragment(fragment, expression));
     }
 
     protected void AppendParameter(TParameter parameter, string? expression)
@@ -130,7 +170,7 @@ public abstract class SqlStatement<TNamer, TParameter>
 
     private static int FindDuplicate(List<string?> names, string? expression)
     {
-        if (expression is null || expression.Contains('('))
+        if (expression is null || MayEvaluateDifferentlyEachTime(expression))
         {
             return -1;
         }
@@ -144,6 +184,12 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
         return -1;
     }
+
+    private static bool MayEvaluateDifferentlyEachTime(string expression) =>
+        expression.Contains('(')
+        || expression.Contains('=')
+        || expression.Contains("++", StringComparison.Ordinal)
+        || expression.Contains("--", StringComparison.Ordinal);
 
     private static void WriteFragmentSql(
         StringBuilder sql,
@@ -180,11 +226,32 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
     }
 
+    private readonly record struct DeferredHole(SqlFragment<TParameter>? Fragment, string? RawSql, string? Expression)
+    {
+        public static DeferredHole ForFragment(SqlFragment<TParameter> fragment, string? expression) =>
+            new(fragment, null, expression);
+
+        public static DeferredHole ForRawSql(string rawSql) =>
+            new(null, rawSql, null);
+
+        public void WriteSql(StringBuilder sql, List<TParameter> parameters, List<string?>? resolvedNames)
+        {
+            if (Fragment is null)
+            {
+                sql.Append(RawSql);
+            }
+            else
+            {
+                WriteFragmentSql(sql, parameters, resolvedNames!, Fragment, Expression);
+            }
+        }
+    }
+
     private interface IStatementBuilder
     {
         void AppendLiteral(string text);
         void AppendParameter(TParameter parameter, string? expression);
-        void AppendFragment(SqlFragment<TParameter> fragment, string? expression);
+        void AppendHole(DeferredHole hole);
         string GetSql();
         IReadOnlyList<string?> GetParameterNames();
         IReadOnlyList<string>? GetCachedPlaceholders();
@@ -195,18 +262,16 @@ public abstract class SqlStatement<TNamer, TParameter>
         IStatementBuilder CreateBuilder(List<TParameter> parameters);
     }
 
-    // --- FreshBuilder: first call at a call site, records everything ---
-
     private sealed class FreshBuilder : IStatementBuilder
     {
         private readonly (string File, int Line) _cacheKey;
         private readonly List<TParameter> _parameters;
 
-        private enum SegmentKind : byte { Literal, Parameter, Fragment }
+        private enum SegmentKind : byte { Literal, Parameter, Hole }
         private readonly List<(SegmentKind Kind, int Index)> _segments = [];
         private readonly List<string> _literals = [];
         private readonly List<(TParameter Parameter, string? Expression)> _staticParams = [];
-        private readonly List<(SqlFragment<TParameter> Fragment, string? Expression)> _deferredFragments = [];
+        private readonly List<DeferredHole> _deferredHoles = [];
         private List<string?>? _resolvedNames;
 
         public FreshBuilder((string File, int Line) cacheKey, List<TParameter> parameters)
@@ -228,15 +293,14 @@ public abstract class SqlStatement<TNamer, TParameter>
             _staticParams.Add((parameter, expression));
         }
 
-        public void AppendFragment(SqlFragment<TParameter> fragment, string? expression)
+        public void AppendHole(DeferredHole hole)
         {
-            _segments.Add((SegmentKind.Fragment, _deferredFragments.Count));
-            _deferredFragments.Add((fragment, expression));
+            _segments.Add((SegmentKind.Hole, _deferredHoles.Count));
+            _deferredHoles.Add(hole);
         }
 
         public string GetSql()
         {
-            // Phase 1: Resolve static parameters with deduplication
             var staticNames = new List<string?>(_staticParams.Count);
             var slotIndices = new int[_staticParams.Count];
             var slotAdded = new bool[_staticParams.Count];
@@ -261,9 +325,10 @@ public abstract class SqlStatement<TNamer, TParameter>
 
             _resolvedNames = new List<string?>(staticNames);
 
+            var hasHoles = _deferredHoles.Count > 0;
             var sql = new StringBuilder();
-            StringBuilder? segmentBuilder = _deferredFragments.Count > 0 ? new StringBuilder() : null;
-            List<string>? sqlSegments = _deferredFragments.Count > 0 ? new(_deferredFragments.Count + 1) : null;
+            StringBuilder? segmentBuilder = hasHoles ? new StringBuilder() : null;
+            List<string>? sqlSegments = hasHoles ? new(_deferredHoles.Count + 1) : null;
             var placeholders = new string[_parameters.Count];
             var staticCursor = 0;
 
@@ -286,52 +351,45 @@ public abstract class SqlStatement<TNamer, TParameter>
                         sql.Append(placeholder);
                         segmentBuilder?.Append(placeholder);
                         if (slotAdded[staticCursor])
-                            {
-                                placeholders[paramIndex] = placeholder;
-                            }
+                        {
+                            placeholders[paramIndex] = placeholder;
+                        }
 
-                            staticCursor++;
+                        staticCursor++;
                         break;
                     }
 
-                    case SegmentKind.Fragment:
+                    case SegmentKind.Hole:
                     {
-                        if (segmentBuilder is not null)
-                        {
-                            sqlSegments!.Add(segmentBuilder.ToString());
-                            segmentBuilder.Clear();
-                        }
-
-                        var (fragment, expr) = _deferredFragments[index];
-                        WriteFragmentSql(sql, _parameters, _resolvedNames!, fragment, expr);
+                        sqlSegments!.Add(segmentBuilder!.ToString());
+                        segmentBuilder.Clear();
+                        _deferredHoles[index].WriteSql(sql, _parameters, _resolvedNames);
                         break;
                     }
                 }
             }
 
-            if (_deferredFragments.Count == 0)
+            if (!hasHoles)
             {
                 var sqlText = sql.ToString();
                 _cache.TryAdd(_cacheKey, new StaticTemplate(sqlText, slotAdded, staticNames.ToArray(), placeholders));
                 return sqlText;
             }
-            else
-            {
-                sqlSegments!.Add(segmentBuilder!.ToString());
-                _cache.TryAdd(_cacheKey, new DynamicTemplate(
-                    sqlSegments.ToArray(),
-                    slotAdded,
-                    staticNames.ToArray()));
-                return sql.ToString();
-            }
+
+            sqlSegments!.Add(segmentBuilder!.ToString());
+            var placeholdersIndependentOfHoles = _deferredHoles.TrueForAll(hole => hole.Fragment is null);
+            _cache.TryAdd(_cacheKey, new DynamicTemplate(
+                sqlSegments.ToArray(),
+                slotAdded,
+                staticNames.ToArray(),
+                placeholdersIndependentOfHoles ? placeholders : null));
+            return sql.ToString();
         }
 
         public IReadOnlyList<string?> GetParameterNames() => _resolvedNames ?? [];
 
         public IReadOnlyList<string>? GetCachedPlaceholders() => null;
     }
-
-    // --- StaticTemplate: cached template for statements with no fragments ---
 
     private sealed class StaticTemplate(
         string sqlText,
@@ -364,7 +422,7 @@ public abstract class SqlStatement<TNamer, TParameter>
             }
         }
 
-        public void AppendFragment(SqlFragment<TParameter> fragment, string? expression) { }
+        public void AppendHole(DeferredHole hole) { }
 
         public string GetSql() => sqlText;
 
@@ -373,18 +431,18 @@ public abstract class SqlStatement<TNamer, TParameter>
         public IReadOnlyList<string> GetCachedPlaceholders() => placeholders;
     }
 
-    // --- DynamicTemplate: cached template for statements with fragment holes ---
-
     private sealed class DynamicTemplate(
         string[] sqlSegments,
         bool[] staticSlotAdded,
-        string?[] staticParameterNames) : IBuilderTemplate
+        string?[] staticParameterNames,
+        string[]? placeholdersWhenHolesAreRawSqlOnly) : IBuilderTemplate
     {
         public IStatementBuilder CreateBuilder(List<TParameter> parameters) =>
             new DynamicReplayBuilder(
                 sqlSegments,
                 staticSlotAdded,
                 staticParameterNames,
+                placeholdersWhenHolesAreRawSqlOnly,
                 parameters);
     }
 
@@ -393,20 +451,23 @@ public abstract class SqlStatement<TNamer, TParameter>
         private readonly string[] _sqlSegments;
         private readonly bool[] _staticSlotAdded;
         private readonly string?[] _staticParameterNames;
+        private readonly string[]? _placeholdersWhenHolesAreRawSqlOnly;
         private readonly List<TParameter> _parameters;
         private int _staticCursor;
-        private readonly List<(SqlFragment<TParameter> Fragment, string? Expression)> _deferredFragments = [];
+        private readonly List<DeferredHole> _deferredHoles = [];
         private List<string?>? _resolvedNames;
 
         public DynamicReplayBuilder(
             string[] sqlSegments,
             bool[] staticSlotAdded,
             string?[] staticParameterNames,
+            string[]? placeholdersWhenHolesAreRawSqlOnly,
             List<TParameter> parameters)
         {
             _sqlSegments = sqlSegments;
             _staticSlotAdded = staticSlotAdded;
             _staticParameterNames = staticParameterNames;
+            _placeholdersWhenHolesAreRawSqlOnly = placeholdersWhenHolesAreRawSqlOnly;
             _parameters = parameters;
         }
 
@@ -422,23 +483,25 @@ public abstract class SqlStatement<TNamer, TParameter>
             }
         }
 
-        public void AppendFragment(SqlFragment<TParameter> fragment, string? expression)
+        public void AppendHole(DeferredHole hole)
         {
-            _deferredFragments.Add((fragment, expression));
+            _deferredHoles.Add(hole);
         }
 
         public string GetSql()
         {
-            _resolvedNames = new List<string?>(_staticParameterNames);
-            var sql = new StringBuilder();
+            if (_placeholdersWhenHolesAreRawSqlOnly is null)
+            {
+                _resolvedNames = new List<string?>(_staticParameterNames);
+            }
 
+            var sql = new StringBuilder();
             for (var i = 0; i < _sqlSegments.Length; i++)
             {
                 sql.Append(_sqlSegments[i]);
-                if (i < _deferredFragments.Count)
+                if (i < _deferredHoles.Count)
                 {
-                    var (fragment, expr) = _deferredFragments[i];
-                    WriteFragmentSql(sql, _parameters, _resolvedNames!, fragment, expr);
+                    _deferredHoles[i].WriteSql(sql, _parameters, _resolvedNames);
                 }
             }
 
@@ -448,10 +511,8 @@ public abstract class SqlStatement<TNamer, TParameter>
         public IReadOnlyList<string?> GetParameterNames() =>
             (IReadOnlyList<string?>?)_resolvedNames ?? _staticParameterNames;
 
-        public IReadOnlyList<string>? GetCachedPlaceholders() => null;
+        public IReadOnlyList<string>? GetCachedPlaceholders() => _placeholdersWhenHolesAreRawSqlOnly;
     }
-
-    // --- Zero-parameter fast path ---
 
     private sealed class ZeroParamFreshBuilder : IStatementBuilder
     {
@@ -464,11 +525,11 @@ public abstract class SqlStatement<TNamer, TParameter>
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void AppendLiteral(string text) => _sql = text;
+        public void AppendLiteral(string text) => _sql = _sql is null ? text : string.Concat(_sql, text);
 
         public void AppendParameter(TParameter parameter, string? expression) { }
 
-        public void AppendFragment(SqlFragment<TParameter> fragment, string? expression) { }
+        public void AppendHole(DeferredHole hole) { }
 
         public string GetSql()
         {
@@ -501,7 +562,7 @@ public abstract class SqlStatement<TNamer, TParameter>
 
         public void AppendParameter(TParameter parameter, string? expression) { }
 
-        public void AppendFragment(SqlFragment<TParameter> fragment, string? expression) { }
+        public void AppendHole(DeferredHole hole) { }
 
         public string GetSql() => sql;
 

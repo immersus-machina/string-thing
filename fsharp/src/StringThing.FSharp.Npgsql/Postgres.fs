@@ -173,16 +173,7 @@ module NpgsqlConnectionExtensions =
         command
 
     let internal resolveOrdinals (reader: DbDataReader) (cacheKey: string) (rowType: Type) (columns: string list) : int[] =
-        if List.isEmpty columns then
-            Array.empty
-        else
-            let key = (cacheKey, 0)
-            match OrdinalCache.tryGet key rowType with
-            | Some cached -> cached
-            | None ->
-                let ordinals = columns |> List.map reader.GetOrdinal |> List.toArray
-                OrdinalCache.set key rowType ordinals
-                ordinals
+        OrdinalCache.resolve reader (cacheKey, 0) rowType columns
 
     type NpgsqlConnection with
 

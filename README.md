@@ -27,7 +27,7 @@ One package per provider. No string overload — the only path is `$"..."`.
 ## What this gives you
 
 - **Injection safety by construction.** There is no way to pass a raw string as SQL. `Sql.Unsafe()` is the explicit, auditable escape hatch.
-- **Parameter deduplication.** `$"WHERE a = {x} OR b = {x}"` produces one parameter. By variable identity, not value.
+- **Parameter deduplication.** `$"WHERE a = {x} OR b = {x}"` produces one parameter. Matched by expression text, not value; holes containing a call, an assignment, or `++`/`--` are never merged.
 - **Composable fragments.** Build `WHERE` clauses as typed fragments. Splice them in. Parameters renumber automatically.
 - **Multi-row inserts.** `InsertRows` for VALUES composition, TVPs for SQL Server.
 - **AOT-compatible result mapping.** Mark POCOs with `[StringThingRow] partial` and a source generator emits the row materializer at compile time. No reflection, no IL emit — runs under `PublishAot`. Scalar columns (`int`, `string`, `Guid`, …) map directly through the same `QueryString<T>` calls — no row type needed.
@@ -64,21 +64,21 @@ Benchmarked against raw ADO.NET and Dapper on SQLite in-memory. Queries return o
 
 | Scenario | Dapper | StringThing | ST vs Dapper |
 |----------|--------|-------------|--------------|
-| QuerySingle 1 param | +1.03 us / +0.68 KB | +0.35 us / +0.18 KB | -66% time, -73% alloc |
-| Query 2 params | +1.20 us / +0.89 KB | +0.25 us / +0.19 KB | -79% time, -79% alloc |
-| Query 5 params | +1.64 us / +1.54 KB | +0.32 us / +0.21 KB | -80% time, -86% alloc |
-| Execute insert | +0.81 us / +1.12 KB | +0.14 us / +0.22 KB | -83% time, -80% alloc |
+| QuerySingle 1 param | +0.97 us / +0.68 KB | +0.58 us / +0.41 KB | -40% time, -40% alloc |
+| Query 2 params | +1.07 us / +0.89 KB | +0.49 us / +0.41 KB | -54% time, -54% alloc |
+| Query 5 params | +1.76 us / +1.54 KB | +0.75 us / +0.44 KB | -58% time, -72% alloc |
+| Execute insert | +1.05 us / +1.12 KB | +0.32 us / +0.21 KB | -70% time, -81% alloc |
 
 ### IN list overhead
 
 | Scenario | Dapper | StringThing | ST vs Dapper |
 |----------|--------|-------------|--------------|
-| IN 10 items | +3.84 us / +3.87 KB | +2.04 us / +3.55 KB | -47% time, -8% alloc |
-| IN 100 items | +72.83 us / +28.23 KB | +17.02 us / +24.32 KB | -77% time, -14% alloc |
+| IN 10 items | +3.04 us / +3.87 KB | +1.86 us / +3.68 KB | -39% time, -5% alloc |
+| IN 100 items | +69.90 us / +28.23 KB | +15.46 us / +24.44 KB | -78% time, -13% alloc |
 
-StringThing is faster than Dapper and allocates less on every measured scenario after subtracting the raw ADO.NET cost. The gap widens on parameter-heavy paths — a 5-param query has 80% less time overhead and 86% less allocation, and an `Execute` insert has 83% less time and 80% less allocation. IN list expansion pulls the furthest ahead on time: Dapper rewrites the SQL string at runtime, StringThing builds the parameterized list directly, finishing at 77% less time on a 100-item list.
+StringThing is faster than Dapper and allocates less on every measured scenario after subtracting the raw ADO.NET cost. The gap widens on parameter-heavy paths — a 5-param query has 58% less time overhead and 72% less allocation, and an `Execute` insert has 70% less time and 81% less allocation. IN list expansion pulls the furthest ahead on time: Dapper rewrites the SQL string at runtime, StringThing builds the parameterized list directly, finishing at 78% less time on a 100-item list.
 
-The source-generated row mapper resolves column ordinals once per call site and caches them, so subsequent queries skip all name→ordinal lookups — the dominant per-row allocation cost on most drivers.
+The source-generated row mapper resolves column ordinals once per call site and caches them together with the result's column names. Subsequent queries skip the name→ordinal lookups and only confirm the result columns are unchanged before reusing the ordinals.
 
 Benchmark source: [EndToEndBenchmarks.cs](benchmarks/StringThing.Benchmarks/EndToEndBenchmarks.cs), [InListBenchmarks.cs](benchmarks/StringThing.Benchmarks/InListBenchmarks.cs), [CommandCreationBenchmarks.cs](benchmarks/StringThing.Benchmarks/CommandCreationBenchmarks.cs), [InsertRowsBenchmarks.cs](benchmarks/StringThing.Benchmarks/InsertRowsBenchmarks.cs)
 
@@ -90,6 +90,7 @@ StringThing ships a Roslyn analyzer that runs in your IDE and at build time:
 |----|----------|-------------|
 | ST0001 | Error | Multiple interpolated SQL statements on the same source line |
 | ST0002 | Error | `QueryString<T>` called with a `T` that is neither a supported scalar nor a `[StringThingRow]` type |
+| ST0003 | Error | Interpolation hole in a SQL statement or fragment changes state (`{x++}`, `{x = 5}`, `{x += 1}`) |
 
 StringThing caches interpolated string templates by source location. Two SQL statements on the same line share a cache key, which causes silent incorrect parameter binding. The analyzer prevents this at compile time.
 
@@ -103,13 +104,35 @@ PostgresSql statement = condition
     : $"SELECT {y}";
 ```
 
+Parameters are deduplicated by hole expression text, so a hole that mutates state can make same-text holes bind the wrong value. Compute the value first:
+
+```csharp
+// ST0003 — the last {x} merges with the first and binds the value from before the increment
+PostgresSql statement = $"SELECT {x}, {x++}, {x}";
+
+// OK
+var previous = x++;
+PostgresSql statement = $"SELECT {previous}, {previous}, {x}";
+```
+
 The analyzer is included automatically when you reference any StringThing package.
 
 ## Caching
 
-StringThing caches the SQL template for each call site after the first execution, keyed on `CallerFilePath` + `CallerLineNumber`. Subsequent calls at the same site skip all string building and parameter name resolution. Cache entries are never evicted — the total number is bounded by the number of unique SQL statements in your compiled code, not by runtime behavior. Each entry is roughly the size of the SQL string plus a small array for parameter metadata.
+StringThing caches the SQL template for each call site after the first execution, keyed on `CallerFilePath` + `CallerLineNumber`. Only the parts written in the source are cached: literal text and parameter placeholders. Subsequent calls at the same site skip building that text and resolving parameter names. Cache entries are never evicted — the total number is bounded by the number of unique SQL statements in your compiled code, not by runtime behavior. Each entry is roughly the size of the SQL string plus a small array for parameter metadata.
 
-When using `QueryString<T>`, resolved column ordinals are also cached per `(call site, T)`, so name → ordinal lookups run only once per source location and row type.
+Spliced fragments and `Sql.Unsafe(...)` text are never cached. They are rendered again on every call, so the same call site can produce different SQL:
+
+```csharp
+Task<List<User>> Load(string table, string orderBy) =>
+    connection.QueryStringAsync<User>(
+        $"SELECT * FROM {Sql.Unsafe(table)} WHERE active = {true} {Sql.Unsafe(orderBy)}");
+
+await Load("users", "ORDER BY name");      // SELECT * FROM users WHERE active = $1 ORDER BY name
+await Load("archive", "ORDER BY id DESC"); // SELECT * FROM archive WHERE active = $1 ORDER BY id DESC
+```
+
+When using `QueryString<T>`, resolved column ordinals are also cached per `(call site, T)`, along with the column names of the result they were resolved against. On each query the cached ordinals are reused only if the result has exactly the same columns in the same order. Otherwise they are resolved again. This covers a fragment or `Sql.Unsafe(...)` that changes the selected columns or the table, and also identical SQL returning a different layout, such as `SELECT *` against databases whose tables order their columns differently, or a table rebuilt by a migration while the application is running.
 
 ## What it is not
 

@@ -66,7 +66,7 @@ public sealed class SqliteSql : SqliteStatement<NamedParameterNamer>
                 elements.Add(SqlElement<SqliteParameter>.Literal(", "));
             }
 
-            elements.AddRange(rows[i].RowValues.Elements);
+            SqlFragment<SqliteParameter>.AppendRowElements(elements, rows[i].RowValues, i);
         }
         return SqlFragment<SqliteParameter>.CreateRecording(elements);
     }

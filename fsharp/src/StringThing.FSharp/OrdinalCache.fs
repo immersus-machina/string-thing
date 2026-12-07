@@ -2,15 +2,32 @@ namespace StringThing.FSharp
 
 open System
 open System.Collections.Concurrent
+open System.Data.Common
 
 module internal OrdinalCache =
 
-    let private cache = ConcurrentDictionary<string * int * Type, int[]>()
+    type private CachedOrdinals =
+        { ResultColumnNames: string[]
+          Ordinals: int[] }
 
-    let tryGet (filePath: string, lineNumber: int) (rowType: Type) : int[] option =
-        match cache.TryGetValue((filePath, lineNumber, rowType)) with
-        | true, ords -> Some ords
-        | false, _ -> None
+    let private cache = ConcurrentDictionary<string * int * Type, CachedOrdinals>()
 
-    let set (filePath: string, lineNumber: int) (rowType: Type) (ordinals: int[]) : unit =
-        cache.[(filePath, lineNumber, rowType)] <- ordinals
+    let private resultColumnsMatch (reader: DbDataReader) (resultColumnNames: string[]) : bool =
+        let rec namesMatchFrom columnIndex =
+            columnIndex >= resultColumnNames.Length
+            || (String.Equals(reader.GetName columnIndex, resultColumnNames.[columnIndex], StringComparison.Ordinal)
+                && namesMatchFrom (columnIndex + 1))
+        reader.FieldCount = resultColumnNames.Length && namesMatchFrom 0
+
+    let resolve (reader: DbDataReader) (filePath: string, lineNumber: int) (rowType: Type) (columns: string list) : int[] =
+        if List.isEmpty columns then
+            Array.empty
+        else
+            let key = (filePath, lineNumber, rowType)
+            match cache.TryGetValue key with
+            | true, cached when resultColumnsMatch reader cached.ResultColumnNames -> cached.Ordinals
+            | _ ->
+                let ordinals = columns |> List.map reader.GetOrdinal |> List.toArray
+                let resultColumnNames = Array.init reader.FieldCount reader.GetName
+                cache.[key] <- { ResultColumnNames = resultColumnNames; Ordinals = ordinals }
+                ordinals

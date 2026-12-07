@@ -236,20 +236,7 @@ public static class MySqlResultExtensions
             return _scalarOrdinals;
         }
 
-        if (statement.TryGetCachedOrdinals(typeof(T), out var cached))
-        {
-            return cached;
-        }
-
-        var names = StringThingRowRegistry<T>.ColumnBindingOrder;
-        var ordinals = new int[names.Length];
-        for (var i = 0; i < names.Length; i++)
-        {
-            ordinals[i] = reader.GetOrdinal(names[i]);
-        }
-
-        statement.CacheOrdinals(typeof(T), ordinals);
-        return ordinals;
+        return statement.ResolveOrdinals(reader, typeof(T), StringThingRowRegistry<T>.ColumnBindingOrder);
     }
 
     private static T Materialize<T>(DbDataReader reader, int[] ordinals)

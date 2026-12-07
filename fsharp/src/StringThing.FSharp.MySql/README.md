@@ -64,7 +64,7 @@ let users =
 
 Connection methods: `QueryStringSingle`, `QueryStringSingleOrDefault`, `QueryString` (returns lazy `seq<'T>`), `ExecuteString`, `ExecuteStringScalar`.
 
-Ordinals are resolved once per `(format string, row type)` pair and cached, so `GetOrdinal` runs at most once per call site per row type.
+Ordinals are cached per `(format string, row type)` pair together with the result column names they were resolved against. When a later execution returns different columns — an unsafe column list or table name, or a changed schema — the ordinals are re-resolved, so `GetOrdinal` runs again only when the result columns change.
 
 ## Scalar queries
 
